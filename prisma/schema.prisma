@@ -104,6 +104,10 @@ model Order {
   items           OrderItem[]
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
+
+  @@index([customerId])
+  @@index([channel, status])
+  @@index([createdAt])
 }
 
 model OrderItem {
@@ -114,6 +118,9 @@ model OrderItem {
   product   Product  @relation(fields: [productId], references: [id])
   quantity  Int
   price     Float    // Giá tại thời điểm mua
+
+  @@index([orderId])
+  @@index([productId])
 }
 
 model Conversation {
@@ -124,6 +131,9 @@ model Conversation {
   lastActiveAt DateTime  @default(now())
   messages     Message[]
   createdAt    DateTime  @default(now())
+
+  @@index([customerId])
+  @@index([lastActiveAt])
 }
 
 model Message {
@@ -135,6 +145,9 @@ model Message {
   messageType    MessageType  @default(TEXT) // TEXT, IMAGE, QR_CODE
   fbMessageId    String?      @unique // Message ID từ Facebook
   createdAt      DateTime     @default(now())
+
+  @@index([conversationId])
+  @@index([createdAt])
 }
 
 model Notification {
@@ -145,4 +158,6 @@ model Notification {
   link      String?  // '/orders', '/chat', '/products'
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
+
+  @@index([isRead, createdAt])
 }

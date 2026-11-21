@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../app/store';
@@ -12,12 +12,16 @@ import {
   Store,
   User as UserIcon,
   ShieldCheck,
+  UserPlus,
 } from 'lucide-react';
+import { StaffModal } from '../../features/admin/components/StaffModal';
 import type { Role } from '../../features/auth/authSlice';
 
 export const Sidebar: React.FC = () => {
   const { user } = useSelector((state: RootState) => state.auth);
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const isAdmin = user?.role === 'ADMIN';
+  const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
 
   // Menu riêng biệt cho Quản trị viên hệ thống (Nền tảng SaaS)
   const superAdminNavItems = [
@@ -90,7 +94,7 @@ export const Sidebar: React.FC = () => {
               {isSuperAdmin ? 'Omnichannel SaaS' : 'Omnichannel Hub'}
             </h2>
             <span className="text-xs text-slate-500 font-medium truncate block max-w-[170px]">
-              {isSuperAdmin ? 'Quản Trị Nền Tảng' : user?.shopName || 'Bình Dương Commerce'}
+              {isSuperAdmin ? 'Quản Trị Nền Tảng' : user?.shopName || 'OmniHub Official Store'}
             </span>
           </div>
         </div>
@@ -122,6 +126,20 @@ export const Sidebar: React.FC = () => {
               </NavLink>
             );
           })}
+
+          {/* Shop Owner Staff Management Shortcut */}
+          {isAdmin && (
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => setIsStaffModalOpen(true)}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-blue-700 hover:bg-blue-50/70 border border-dashed border-slate-300 transition-colors cursor-pointer"
+              >
+                <UserPlus className="h-4 w-4 text-blue-600 shrink-0" />
+                <span>Quản lý nhân viên shop</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -152,6 +170,14 @@ export const Sidebar: React.FC = () => {
           })()}
         </div>
       </div>
+
+      {isAdmin && (
+        <StaffModal
+          isOpen={isStaffModalOpen}
+          onClose={() => setIsStaffModalOpen(false)}
+          shopName={user?.shopName}
+        />
+      )}
     </aside>
   );
 };

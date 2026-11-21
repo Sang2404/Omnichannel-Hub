@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { setCredentials } from '../authSlice';
 import { authApi } from '../services/authApi';
@@ -149,6 +149,14 @@ export const LoginPage: React.FC = () => {
               <span className="font-semibold text-[11px]">Nhân Viên</span>
             </button>
           </div>
+        </div>
+
+        {/* Register Link for SaaS Onboarding */}
+        <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <span>Chưa có gian hàng?</span>
+          <Link to="/register" className="font-semibold text-blue-600 hover:text-blue-800 transition-colors">
+            Đăng ký mở shop ngay
+          </Link>
         </div>
       </div>
     </div>

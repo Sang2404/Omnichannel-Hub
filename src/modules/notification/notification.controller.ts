@@ -8,7 +8,8 @@ export class NotificationController {
   async list(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 25;
-      const data = await notificationService.listNotifications(limit);
+      const userRole = (req.user?.role || req.query.role) as string | undefined;
+      const data = await notificationService.listNotifications(limit, userRole);
       successResponse({
         res,
         message: 'Notifications fetched successfully',
@@ -33,9 +34,10 @@ export class NotificationController {
     }
   }
 
-  async markAllAsRead(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  async markAllAsRead(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      await notificationService.markAllAsRead();
+      const userRole = (req.user?.role || req.query.role) as string | undefined;
+      await notificationService.markAllAsRead(userRole);
       successResponse({
         res,
         message: 'All notifications marked as read',

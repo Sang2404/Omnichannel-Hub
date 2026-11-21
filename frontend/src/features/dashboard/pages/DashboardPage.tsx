@@ -31,6 +31,11 @@ import {
 } from '../../analytics/services/analyticsApi';
 import { orderApi, type Order } from '../../order/services/orderApi';
 import { chatApi, type Conversation } from '../../chat/services/chatApi';
+import { productApi } from '../../product/services/productApi';
+import { authApi } from '../../auth/services/authApi';
+import { OnboardingWizardCard } from '../components/OnboardingWizardCard';
+import { StaffModal } from '../../admin/components/StaffModal';
+import { getSocketClient } from '../../../core/socket/socketClient';
 
 const formatVND = (n: number) => {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace('.0', '')}tr đ`;
@@ -59,6 +64,9 @@ export const DashboardPage: React.FC = () => {
   const [pendingPayosOrders, setPendingPayosOrders] = useState<Order[]>([]);
   const [shippedOrders, setShippedOrders] = useState<Order[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [productsCount, setProductsCount] = useState<number>(0);
+  const [staffCount, setStaffCount] = useState<number>(0);
+  const [isStaffModalOpen, setIsStaffModalOpen] = useState<boolean>(false);
 
   const fetchDashboardData = async (selectedPeriod: PeriodOption = period) => {
     setLoading(true);
@@ -99,6 +107,19 @@ export const DashboardPage: React.FC = () => {
           : (convsRes.value.data as any).conversations || [];
         setConversations(list);
       }
+
+      // Fetch products count and staff count for Onboarding Wizard
+      productApi.getProducts().then((res: any) => {
+        const list = Array.isArray(res?.data) ? res.data : res?.data?.products || [];
+        setProductsCount(list.length);
+      }).catch(() => {});
+
+      if (isAdmin) {
+        authApi.listStaff().then((res: any) => {
+          const list = Array.isArray(res?.data) ? res.data : [];
+          setStaffCount(list.length);
+        }).catch(() => {});
+      }
     } catch (err) {
       console.error('Failed to load dashboard data:', err);
     } finally {
@@ -108,6 +129,25 @@ export const DashboardPage: React.FC = () => {
 
   useEffect(() => {
     fetchDashboardData(period);
+  }, [period]);
+
+  useEffect(() => {
+    const socket = getSocketClient();
+    const handleSync = () => {
+      fetchDashboardData(period);
+    };
+
+    socket.on('order:created', handleSync);
+    socket.on('order:status-changed', handleSync);
+    socket.on('kpi:updated', handleSync);
+    socket.on('stock:synced', handleSync);
+
+    return () => {
+      socket.off('order:created', handleSync);
+      socket.off('order:status-changed', handleSync);
+      socket.off('kpi:updated', handleSync);
+      socket.off('stock:synced', handleSync);
+    };
   }, [period]);
 
   // Chart data formatting
@@ -141,7 +181,7 @@ export const DashboardPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <div className="flex items-center gap-2 text-sm font-medium text-slate-500 mb-1">
-            <span>Bình Dương Store</span>
+            <span>{user?.shopName || 'OmniHub Official Store'}</span>
             <span>/</span>
             <span className="text-slate-800 font-semibold">Tổng quan vận hành</span>
           </div>
@@ -185,6 +225,18 @@ export const DashboardPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* ────────────────── SAAS ONBOARDING WIZARD (SAPO / NOBI.PRO STYLE) ────────────────── */}
+      {isAdmin && (
+        <OnboardingWizardCard
+          user={user}
+          productsCount={productsCount}
+          ordersCount={kpi?.orders.total || 0}
+          staffCount={staffCount}
+          onOpenFacebookConnect={() => navigate('/chat')}
+          onOpenStaffModal={() => setIsStaffModalOpen(true)}
+        />
+      )}
 
       {/* ────────────────── UNIFIED METRICS STRIP (STRIPE / LINEAR STYLE) ────────────────── */}
       <div className="grid grid-cols-1 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
@@ -763,6 +815,14 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Staff Management Modal for Shop Owner */}
+      <StaffModal
+        isOpen={isStaffModalOpen}
+        onClose={() => setIsStaffModalOpen(false)}
+        shopName={user?.shopName}
+        onStaffAdded={() => setStaffCount((prev) => prev + 1)}
+      />
     </div>
   );
 };

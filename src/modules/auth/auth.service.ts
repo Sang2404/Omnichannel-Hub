@@ -5,10 +5,12 @@ import { env } from '../../config/env';
 import { ApiError } from '../../shared/utils/api-error';
 import { UserPayload } from '../../shared/types';
 import { Role } from '@prisma/client';
-import { registerSchema, loginSchema } from './auth.validation';
+import { registerSchema, registerShopSchema, createStaffSchema, loginSchema } from './auth.validation';
 import { z } from 'zod';
 
 type RegisterInput = z.infer<typeof registerSchema>;
+type RegisterShopInput = z.infer<typeof registerShopSchema>;
+type CreateStaffInput = z.infer<typeof createStaffSchema>;
 type LoginInput = z.infer<typeof loginSchema>;
 
 export class AuthService {
@@ -46,6 +48,103 @@ export class AuthService {
   }
 
   /**
+   * Public self-registration for new Shop Owners (SaaS Onboarding).
+   * Automatically assigns role ADMIN, persists shopName, and returns JWT token for auto-login.
+   */
+  async registerShop(input: RegisterShopInput) {
+    const existingUser = await prisma.user.findUnique({
+      where: { email: input.email },
+    });
+
+    if (existingUser) {
+      throw ApiError.badRequest('Email này đã được sử dụng. Vui lòng chọn email khác.');
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(input.password, salt);
+
+    const user = await prisma.user.create({
+      data: {
+        email: input.email,
+        password: hashedPassword,
+        name: input.name,
+        role: Role.ADMIN,
+        shopName: input.shopName,
+      },
+    });
+
+    const payload: UserPayload = {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      shopName: user.shopName || 'OmniHub Official Store',
+    };
+
+    const token = jwt.sign(payload, env.JWT_SECRET, {
+      expiresIn: env.JWT_EXPIRES_IN as any,
+    });
+
+    const { password: _, ...userWithoutPassword } = user;
+
+    return {
+      token,
+      user: userWithoutPassword,
+    };
+  }
+
+  /**
+   * Creates a new Staff user for a shop owner (ADMIN authority).
+   * Inherits the shopName of the owner and assigns role STAFF.
+   */
+  async createStaffUser(creatorShopName: string | null | undefined, input: CreateStaffInput) {
+    const existingUser = await prisma.user.findUnique({
+      where: { email: input.email },
+    });
+
+    if (existingUser) {
+      throw ApiError.badRequest('Email này đã được sử dụng. Vui lòng chọn email khác.');
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(input.password, salt);
+
+    const user = await prisma.user.create({
+      data: {
+        email: input.email,
+        password: hashedPassword,
+        name: input.name,
+        role: Role.STAFF,
+        shopName: creatorShopName || 'OmniHub Official Store',
+      },
+    });
+
+    const { password: _, ...userWithoutPassword } = user;
+    return userWithoutPassword;
+  }
+
+  /**
+   * Lists all staff members belonging to the current shop.
+   */
+  async listStaffUsers(shopName: string | null | undefined) {
+    return prisma.user.findMany({
+      where: {
+        role: Role.STAFF,
+        ...(shopName ? { shopName } : {}),
+      },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        shopName: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /**
    * Validates user credentials. Computes bcrypt hash compare.
    * Generates and returns JWT token upon successful authentication.
    * 
@@ -71,7 +170,7 @@ export class AuthService {
       email: user.email,
       name: user.name,
       role: user.role,
-      shopName: user.shopName || 'Bình Dương Commerce',
+      shopName: user.shopName || 'OmniHub Official Store',
     };
 
     const token = jwt.sign(payload, env.JWT_SECRET, {
@@ -143,7 +242,7 @@ export class AuthService {
     ]);
 
     // Count distinct shops
-    const shopsSet = new Set(users.map((u) => u.shopName || 'Bình Dương Commerce'));
+    const shopsSet = new Set(users.map((u) => u.shopName || 'OmniHub Official Store'));
 
     return {
       totalUsers,

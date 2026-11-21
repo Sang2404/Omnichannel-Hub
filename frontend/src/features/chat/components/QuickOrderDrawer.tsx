@@ -148,6 +148,8 @@ export const QuickOrderDrawer: React.FC<QuickOrderDrawerProps> = ({
             await axiosClient.put(`/customers/${customerId}`, {
               phone: isPhoneChanged ? phone.trim() : undefined,
               address: isAddressChanged ? address.trim() : undefined,
+              districtId: 1544, // Default GHN Sandbox: TP. Thủ Dầu Một
+              wardCode: '290913', // Default GHN Sandbox: Phường Phú Hòa
             });
 
             if (onCustomerUpdated) {

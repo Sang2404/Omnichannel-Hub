@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { AuthController } from './auth.controller';
-import { registerSchema, loginSchema } from './auth.validation';
+import { registerSchema, registerShopSchema, createStaffSchema, loginSchema } from './auth.validation';
 import { validateRequest } from '../../shared/middlewares/validate.middleware';
 import { authMiddleware } from '../../shared/middlewares/auth.middleware';
 import { requireRoles } from '../../shared/middlewares/role.middleware';
@@ -12,6 +12,9 @@ const controller = new AuthController();
 // Public login route
 router.post('/login', validateRequest(loginSchema), controller.login);
 
+// Public Shop Owner self-registration (SaaS Lite Onboarding)
+router.post('/register-shop', validateRequest(registerShopSchema), controller.registerShop);
+
 // User registration route (Super Admin & Shop Owner)
 router.post(
   '/register',
@@ -19,6 +22,21 @@ router.post(
   requireRoles(Role.SUPER_ADMIN, Role.ADMIN),
   validateRequest(registerSchema),
   controller.register
+);
+
+// Staff management endpoints for Shop Owners (ADMIN)
+router.post(
+  '/staff',
+  authMiddleware,
+  requireRoles(Role.SUPER_ADMIN, Role.ADMIN),
+  validateRequest(createStaffSchema),
+  controller.createStaff
+);
+router.get(
+  '/staff',
+  authMiddleware,
+  requireRoles(Role.SUPER_ADMIN, Role.ADMIN),
+  controller.listStaff
 );
 
 // Authenticated user profile retrieval

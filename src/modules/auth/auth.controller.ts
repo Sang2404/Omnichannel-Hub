@@ -24,6 +24,58 @@ export class AuthController {
   }
 
   /**
+   * HTTP Controller endpoint for public Shop Owner self-registration.
+   */
+  async registerShop(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await authService.registerShop(req.body);
+      successResponse({
+        res,
+        statusCode: 201,
+        message: 'Cửa hàng đã được đăng ký thành công',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * HTTP Controller endpoint for Shop Owner (ADMIN) to create a new Staff account.
+   */
+  async createStaff(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const creatorShopName = req.user?.shopName;
+      const staffUser = await authService.createStaffUser(creatorShopName, req.body);
+      successResponse({
+        res,
+        statusCode: 201,
+        message: 'Nhân viên đã được tạo thành công',
+        data: staffUser,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * HTTP Controller endpoint for Shop Owner (ADMIN) to list their staff accounts.
+   */
+  async listStaff(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const shopName = req.user?.shopName;
+      const staffList = await authService.listStaffUsers(shopName);
+      successResponse({
+        res,
+        message: 'Danh sách nhân viên tải thành công',
+        data: staffList,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * HTTP Controller endpoint to handle user login.
    */
   async login(req: Request, res: Response, next: NextFunction): Promise<void> {

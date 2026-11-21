@@ -38,7 +38,11 @@ async function main() {
       password: adminPassword,
       name: 'Huỳnh Văn Sang (Chủ Shop)',
       role: Role.ADMIN,
-      shopName: 'Bình Dương Commerce',
+      shopName: 'OmniHub Official Store',
+      fbPageId: '109823471829301',
+      fbPageName: 'OmniHub Official Store (Bình Dương)',
+      fbPageAccessToken: 'EAA_MOCK_TOKEN_OFFICIAL_STORE_109823471829301',
+      fbConnectedAt: new Date(),
     },
   });
 
@@ -48,7 +52,11 @@ async function main() {
       password: staffPassword,
       name: 'Nhân Viên Bán Hàng',
       role: Role.STAFF,
-      shopName: 'Bình Dương Commerce',
+      shopName: 'OmniHub Official Store',
+      fbPageId: '109823471829301',
+      fbPageName: 'OmniHub Official Store (Bình Dương)',
+      fbPageAccessToken: 'EAA_MOCK_TOKEN_OFFICIAL_STORE_109823471829301',
+      fbConnectedAt: new Date(),
     },
   });
 

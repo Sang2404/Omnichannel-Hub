@@ -3,8 +3,12 @@ import cors from 'cors';
 import routes from './routes';
 import { errorMiddleware } from './shared/middlewares/error.middleware';
 import { setupSwagger } from './config/swagger';
+import { securityHeaders } from './shared/middlewares/security.middleware';
 
 const app: Express = express();
+
+// Security Headers (OWASP compliant)
+app.use(securityHeaders);
 
 // Standard middleware
 app.use(cors());

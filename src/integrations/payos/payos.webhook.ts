@@ -22,7 +22,9 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
 
     // 2. Process order updates if transaction succeeded
     // PayOS triggers success when response Code is "00"
-    if (body.success || body.code === '00' || verifiedData) {
+    const isPaymentSuccess = (body.code === '00' || verifiedData?.code === '00' || body.success === true) && verifiedData;
+
+    if (isPaymentSuccess) {
       const orderCode = verifiedData.orderCode;
       const paymentId = verifiedData.paymentLinkId;
 
@@ -30,6 +32,8 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
       
       // Execute payment confirmation workflow (DB updates, stock decrements, GHN dispatch, etc.)
       await orderService.handlePaymentSuccess(orderCode, paymentId);
+    } else {
+      logger.warn(`PayOS webhook received non-success status code (${body.code || verifiedData?.code}). Skipping payment upgrade.`);
     }
 
     res.status(200).json({ success: true, message: 'Webhook processed' });

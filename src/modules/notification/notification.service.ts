@@ -15,6 +15,10 @@ export class NotificationService {
    */
   async createNotification(data: CreateNotificationInput) {
     try {
+      if (!prisma.notification?.create) {
+        return null;
+      }
+
       const notification = await prisma.notification.create({
         data: {
           title: data.title,
@@ -47,22 +51,32 @@ export class NotificationService {
    * Retrieves notifications list with unread counter.
    * If table is empty, automatically generates initial notifications from actual DB events
    * so the interface reflects real system state immediately.
+   * Separates SaaS Platform Supervisor (SUPER_ADMIN) from Shop Operators (ADMIN/STAFF).
    */
-  async listNotifications(limit = 25) {
+  async listNotifications(limit = 25, role?: string) {
+    const isSuperAdmin = role === 'SUPER_ADMIN';
+    const whereClause: any = isSuperAdmin
+      ? { category: 'system' }
+      : { category: { in: ['order', 'shipping', 'chat', 'stock', 'system'] } };
+
     const totalCount = await prisma.notification.count();
 
-    // Auto-seed from real DB events if no notifications exist yet
-    if (totalCount === 0) {
+    // Auto-seed from real DB events if no notifications exist yet and not super admin
+    if (totalCount === 0 && !isSuperAdmin) {
       await this.backfillFromRealData();
     }
 
     const [notifications, unreadCount] = await Promise.all([
       prisma.notification.findMany({
+        where: whereClause,
         orderBy: { createdAt: 'desc' },
         take: limit,
       }),
       prisma.notification.count({
-        where: { isRead: false },
+        where: {
+          ...whereClause,
+          isRead: false,
+        },
       }),
     ]);
 
@@ -176,11 +190,16 @@ export class NotificationService {
   }
 
   /**
-   * Marks all unread notifications as read
+   * Marks all unread notifications as read (scoped to role)
    */
-  async markAllAsRead() {
+  async markAllAsRead(role?: string) {
+    const isSuperAdmin = role === 'SUPER_ADMIN';
+    const whereClause: any = isSuperAdmin
+      ? { category: 'system', isRead: false }
+      : { category: { in: ['order', 'shipping', 'chat', 'stock', 'system'] }, isRead: false };
+
     return prisma.notification.updateMany({
-      where: { isRead: false },
+      where: whereClause,
       data: { isRead: true },
     });
   }

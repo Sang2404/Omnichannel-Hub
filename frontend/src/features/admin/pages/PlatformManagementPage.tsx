@@ -48,40 +48,29 @@ export const PlatformManagementPage: React.FC = () => {
   const [selectedRole, setSelectedRole] = useState<'SUPER_ADMIN' | 'ADMIN' | 'STAFF'>('STAFF');
   const [actionLoading, setActionLoading] = useState<boolean>(false);
 
-  // Mock tenants for multi-tenant SaaS view
+  // Multi-tenant SaaS view matching overview data (2 shops matching database metrics)
   const tenants = [
     {
       id: 'shop-1',
-      name: 'Bình Dương Commerce',
+      name: 'OmniHub Official Store',
       owner: 'Huỳnh Văn Sang',
       email: 'skillsanh@gmail.com',
       plan: 'Gói Doanh Nghiệp (Enterprise)',
       channels: ['Facebook Messenger', 'Shopee Official Store'],
       status: 'ACTIVE',
-      ordersCount: 48,
+      ordersCount: overview?.totalOrders ?? 4,
       createdAt: '15/10/2026',
     },
     {
       id: 'shop-2',
-      name: 'Thời Trang Nam TDMU',
+      name: 'Thời Trang Công Nghệ Số TDMU',
       owner: 'Trần Minh Nhật',
       email: 'nhat.tdmu@commerce.vn',
       plan: 'Gói Pro (Đa kênh)',
       channels: ['Facebook Messenger'],
       status: 'ACTIVE',
-      ordersCount: 24,
+      ordersCount: 0,
       createdAt: '18/10/2026',
-    },
-    {
-      id: 'shop-3',
-      name: 'Phụ Kiện Công Nghệ Sài Gòn',
-      owner: 'Lê Hoàng Khang',
-      email: 'khang.tech@gmail.com',
-      plan: 'Gói Tiêu Chuẩn (Standard)',
-      channels: ['Shopee Mall'],
-      status: 'ACTIVE',
-      ordersCount: 15,
-      createdAt: '21/10/2026',
     },
   ];
 
@@ -187,7 +176,7 @@ export const PlatformManagementPage: React.FC = () => {
             {loading ? '...' : `${overview?.totalUsers || users.length} người`}
           </div>
           <div className="mt-2 text-xs text-slate-500">
-            {users.filter((u) => u.role === 'ADMIN').length} Chủ shop · {users.filter((u) => u.role === 'STAFF').length} Nhân viên
+            {users.filter((u) => u.role === 'ADMIN').length} Chủ shop · {users.filter((u) => u.role === 'STAFF').length} Nhân viên · {users.filter((u) => u.role === 'SUPER_ADMIN').length} Quản trị
           </div>
         </div>
 
@@ -372,7 +361,7 @@ export const PlatformManagementPage: React.FC = () => {
                       <td className="py-4 px-5 font-bold text-slate-900">{u.name}</td>
                       <td className="py-4 px-5 text-slate-600 font-mono text-xs">{u.email}</td>
                       <td className="py-4 px-5 text-slate-800 font-medium">
-                        {u.shopName || 'Bình Dương Commerce'}
+                        {u.shopName || 'OmniHub Official Store'}
                       </td>
                       <td className="py-4 px-5">
                         {isEditing ? (

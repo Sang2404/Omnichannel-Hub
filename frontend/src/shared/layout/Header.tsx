@@ -21,6 +21,7 @@ import {
   Truck,
   Check,
 } from 'lucide-react';
+import { getSocketClient } from '../../core/socket/socketClient';
 
 function formatRelativeTime(dateString: string): string {
   try {
@@ -56,12 +57,18 @@ export const Header: React.FC<{ onOpenCommandPalette: () => void }> = ({ onOpenC
   const fetchNotifications = useCallback(async () => {
     try {
       const data = await notificationApi.getNotifications(20);
-      setNotifications(data.notifications || []);
-      setUnreadCount(data.unreadCount || 0);
+      if (user?.role === 'SUPER_ADMIN') {
+        const filtered = (data.notifications || []).filter((n) => n.category === 'system');
+        setNotifications(filtered);
+        setUnreadCount(filtered.filter((n) => !n.isRead).length);
+      } else {
+        setNotifications(data.notifications || []);
+        setUnreadCount(data.unreadCount || 0);
+      }
     } catch {
       // Non-blocking fallback
     }
-  }, []);
+  }, [user?.role]);
 
   // Initial load and periodic polling every 15 seconds
   useEffect(() => {
@@ -69,6 +76,36 @@ export const Header: React.FC<{ onOpenCommandPalette: () => void }> = ({ onOpenC
     const timer = setInterval(fetchNotifications, 15000);
     return () => clearInterval(timer);
   }, [fetchNotifications]);
+
+  // Real-time socket sync for new notifications and order activities
+  useEffect(() => {
+    const socket = getSocketClient();
+
+    const handleNewNotification = (notif: NotificationItem) => {
+      // Super Admin quản lý nền tảng SaaS, chỉ nhận thông báo hệ thống (system), không nhận đơn hàng/chat của shop
+      if (user?.role === 'SUPER_ADMIN' && notif.category !== 'system') {
+        return;
+      }
+      setNotifications((prev) => [notif, ...prev]);
+      setUnreadCount((count) => count + 1);
+    };
+
+    const handleRefresh = () => {
+      if (user?.role !== 'SUPER_ADMIN') {
+        fetchNotifications();
+      }
+    };
+
+    socket.on('notification:new', handleNewNotification);
+    socket.on('order:created', handleRefresh);
+    socket.on('order:status-changed', handleRefresh);
+
+    return () => {
+      socket.off('notification:new', handleNewNotification);
+      socket.off('order:created', handleRefresh);
+      socket.off('order:status-changed', handleRefresh);
+    };
+  }, [fetchNotifications, user?.role]);
 
   // Refetch whenever popover opens
   useEffect(() => {

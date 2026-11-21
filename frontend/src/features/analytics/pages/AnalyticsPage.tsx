@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   BarChart3, TrendingUp, DollarSign, AlertTriangle, RefreshCw,
   ShoppingCart, Percent, Layers, ArrowUpRight, ArrowDownRight,
-  Minus, Package, Users, MessageSquare, Zap, Activity,
+  Minus, Package, Users, MessageSquare, Zap, Activity, Download,
 } from 'lucide-react';
 import {
   LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip,
@@ -19,6 +19,7 @@ import {
   type ChatConversionReport,
 } from '../services/analyticsApi';
 import { ForecastComparisonWidget } from '../components/ForecastComparisonWidget';
+import { getSocketClient } from '../../../core/socket/socketClient';
 
 // ─── Helpers ───
 
@@ -101,6 +102,25 @@ export const AnalyticsPage: React.FC = () => {
     fetchAll();
   }, [fetchAll]);
 
+  useEffect(() => {
+    const socket = getSocketClient();
+    const handleSync = () => {
+      fetchAll();
+    };
+
+    socket.on('order:created', handleSync);
+    socket.on('order:status-changed', handleSync);
+    socket.on('kpi:updated', handleSync);
+    socket.on('stock:synced', handleSync);
+
+    return () => {
+      socket.off('order:created', handleSync);
+      socket.off('order:status-changed', handleSync);
+      socket.off('kpi:updated', handleSync);
+      socket.off('stock:synced', handleSync);
+    };
+  }, [fetchAll]);
+
   // Prepare chart data
   const revenueChartData = revenueTrend
     ? revenueTrend.labels.map((label, i) => ({
@@ -131,7 +151,7 @@ export const AnalyticsPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <div className="flex items-center gap-2 text-sm font-medium text-slate-500 mb-1">
-            <span>Bình Dương Store</span>
+            <span>OmniHub Official Store</span>
             <span>/</span>
             <span className="text-slate-800 font-semibold">Báo cáo & Phân tích</span>
           </div>
@@ -163,6 +183,41 @@ export const AnalyticsPage: React.FC = () => {
               30 ngày
             </button>
           </div>
+
+          <button
+            onClick={() => {
+              if (!revenueTrend || revenueChartData.length === 0) {
+                alert('Không có dữ liệu xu hướng doanh thu để xuất.');
+                return;
+              }
+              const headers = ['Ngày', 'Facebook (VNĐ)', 'Shopee (VNĐ)', 'Tổng Doanh Thu (VNĐ)'];
+              const rows = revenueChartData.map((d: { date: string; facebook: number; shopee: number; total: number }) => [
+                `"${d.date}"`,
+                d.facebook,
+                d.shopee,
+                d.total,
+              ]);
+              const csvContent =
+                'data:text/csv;charset=utf-8,\uFEFF' +
+                [headers.join(','), ...rows.map((e: (string | number)[]) => e.join(','))].join('\n');
+              const encodedUri = encodeURI(csvContent);
+              const link = document.createElement('a');
+              link.setAttribute('href', encodedUri);
+              link.setAttribute(
+                'download',
+                `Bao_Cao_Doanh_Thu_${timeframe}_${new Date().toISOString().slice(0, 10)}.csv`
+              );
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+            }}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors disabled:opacity-50"
+            title="Xuất báo cáo doanh thu ra CSV (Excel)"
+          >
+            <Download className="h-4 w-4" />
+            <span>Xuất CSV</span>
+          </button>
 
           <button
             onClick={fetchAll}

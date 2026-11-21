@@ -55,7 +55,8 @@ Thumbs.db
 # ==========================================
 # 6. AI Agent Workspace & Scratch Artifacts
 # ==========================================
-.agents/
+.agents/*
+!.agents/skills/
 .codex/
 
 # ==========================================
@@ -69,3 +70,4 @@ generate_slide.py
 *.docx
 *.pdf
 TaiLieu_BaoCao/
+TTtotnghiep/

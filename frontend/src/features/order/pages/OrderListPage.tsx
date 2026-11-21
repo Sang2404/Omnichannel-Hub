@@ -4,6 +4,7 @@ import { ActivityTimeline } from '../components/ActivityTimeline';
 import { PayOSQRModal } from '../components/PayOSQRModal';
 import { GHNLabelModal } from '../components/GHNLabelModal';
 import { ShoppingBag, Search, QrCode, Truck, RefreshCw, Eye, X, Download, Ban, CheckCircle2 } from 'lucide-react';
+import { getSocketClient } from '../../../core/socket/socketClient';
 
 export const OrderListPage: React.FC = () => {
   const [orders, setOrders] = useState<Order[]>([]);
@@ -36,6 +37,21 @@ export const OrderListPage: React.FC = () => {
 
   useEffect(() => {
     fetchOrders();
+  }, [selectedStatus]);
+
+  useEffect(() => {
+    const socket = getSocketClient();
+    const handleSync = () => {
+      fetchOrders();
+    };
+
+    socket.on('order:created', handleSync);
+    socket.on('order:status-changed', handleSync);
+
+    return () => {
+      socket.off('order:created', handleSync);
+      socket.off('order:status-changed', handleSync);
+    };
   }, [selectedStatus]);
 
   const handleUpdateStatus = async (orderId: string, newStatus: OrderStatus) => {

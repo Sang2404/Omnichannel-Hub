@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { env } from '../../config/env';
 import { facebookMessageQueue } from '../../shared/utils/queue';
+import { processFacebookMessagePayload } from '../../workers/facebook-message.worker';
 import { logger } from '../../shared/utils/logger';
 
 const router = Router();
@@ -48,9 +49,15 @@ router.post('/', async (req: Request, res: Response, next: NextFunction): Promis
             timestamp: event.timestamp || Date.now(),
           };
 
-          // Push to BullMQ queue for async processing
-          await facebookMessageQueue.add('receive-fb-message', payload);
-          logger.info(`Queued incoming Facebook message from ${payload.senderId}`);
+          try {
+            // Push to BullMQ queue for async processing if Redis is available
+            await facebookMessageQueue.add('receive-fb-message', payload);
+            logger.info(`Queued incoming Facebook message from ${payload.senderId}`);
+          } catch (queueErr: any) {
+            // Graceful fallback to direct synchronous processing if Redis is unreachable
+            logger.warn(`Redis queue unavailable (${queueErr.message}). Fallback to direct synchronous execution.`);
+            await processFacebookMessagePayload(payload);
+          }
         }
       }
     }

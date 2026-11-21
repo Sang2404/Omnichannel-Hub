@@ -37,14 +37,17 @@ export function getComparisonDateRanges(
     case '7d':
       startDate.setDate(now.getDate() - 7);
       startDate.setHours(0, 0, 0, 0);
+      endDate.setHours(23, 59, 59, 999);
       break;
     case '30d':
       startDate.setDate(now.getDate() - 30);
       startDate.setHours(0, 0, 0, 0);
+      endDate.setHours(23, 59, 59, 999);
       break;
     case '90d':
       startDate.setDate(now.getDate() - 90);
       startDate.setHours(0, 0, 0, 0);
+      endDate.setHours(23, 59, 59, 999);
       break;
     case 'custom':
       if (from && to) {

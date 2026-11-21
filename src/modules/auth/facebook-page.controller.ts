@@ -12,7 +12,8 @@ export class FacebookPageController {
   async getAvailablePages(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { userAccessToken } = req.body;
-      const pages = await facebookPageService.fetchAvailablePages(userAccessToken);
+      const userId = req.user?.id || (req as any).user?.userId;
+      const pages = await facebookPageService.fetchAvailablePages(userAccessToken, userId);
       successResponse({
         res,
         message: 'Lấy danh sách Fanpage Facebook thành công',

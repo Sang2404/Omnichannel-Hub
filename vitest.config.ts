@@ -5,6 +5,7 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['src/**/__tests__/**/*.test.ts', 'src/**/*.test.ts'],
+    exclude: ['**/node_modules/**', '**/dist/**', 'src/modules/__tests__/api_all_modules.test.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],

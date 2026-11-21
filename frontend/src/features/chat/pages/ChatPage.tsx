@@ -4,6 +4,7 @@ import { orderApi, type Order } from '../../order/services/orderApi';
 import { QuickOrderDrawer } from '../components/QuickOrderDrawer';
 import { FacebookConnectCard } from '../components/FacebookConnectCard';
 import { MessageSquare, Send, Plus, Search, QrCode, Tag, ChevronDown, Check, Phone, MapPin, RotateCcw } from 'lucide-react';
+import { getSocketClient } from '../../../core/socket/socketClient';
 
 export type CustomerTagKey = 'NEW' | 'ORDERED' | 'VIP' | 'WARNING';
 
@@ -157,6 +158,34 @@ export const ChatPage: React.FC = () => {
     if (activeConversation) {
       fetchMessages(activeConversation.id);
     }
+  }, [activeConversation]);
+
+  useEffect(() => {
+    const socket = getSocketClient();
+
+    const handleNewMessage = (msg: Message) => {
+      if (activeConversation && msg.conversationId === activeConversation.id) {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [...prev, msg];
+        });
+      }
+      fetchConversations();
+    };
+
+    const handleOrderSync = () => {
+      fetchOrders();
+    };
+
+    socket.on('chat:new-message', handleNewMessage);
+    socket.on('order:created', handleOrderSync);
+    socket.on('order:status-changed', handleOrderSync);
+
+    return () => {
+      socket.off('chat:new-message', handleNewMessage);
+      socket.off('order:created', handleOrderSync);
+      socket.off('order:status-changed', handleOrderSync);
+    };
   }, [activeConversation]);
 
   useEffect(() => {

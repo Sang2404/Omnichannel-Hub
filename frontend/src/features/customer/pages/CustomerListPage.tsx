@@ -76,7 +76,7 @@ export const CustomerListPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <div className="flex items-center gap-2 text-sm font-medium text-slate-500 mb-1">
-            <span>Bình Dương Store</span>
+            <span>OmniHub Official Store</span>
             <span>/</span>
             <span className="text-slate-800 font-semibold">Khách hàng</span>
           </div>

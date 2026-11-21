@@ -14,8 +14,8 @@
   - **Queue & Cache**: Redis (Host trên **Upstash Cloud**), BullMQ (Xử lý hàng đợi Webhook ngầm).
   - **Realtime**: Socket.io (Đẩy dữ liệu Dashboard & Chat real-time).
   - **Validation & Logging**: Zod schema validation (Fail-fast), Winston logger.
-- **Techstack Frontend (Chưa triển khai - Kế hoạch tiếp theo)**:
-  - ReactJS (Vite), Tailwind CSS, Shadcn UI (Dark Mode), Redux Toolkit, Recharts/Chart.js.
+- **Techstack Frontend (Đã hoàn thành 100%)**:
+  - ReactJS (Vite), Tailwind CSS, Redux Toolkit, Recharts, Socket.io Client, Lucide React.
 
 ---
 
@@ -295,7 +295,5 @@ Dữ liệu đã được nạp sẵn trên **Supabase Cloud**:
 
 - **Backend**: **ĐÃ HOÀN THÀNH 100%** (Đã test compile thành công bằng `npx tsc --noEmit`, không có bất kỳ lỗi type nào).
 - **Cơ sở dữ liệu & Cloud**: Đã kết nối Supabase PostgreSQL và Upstash Redis.
-- **Frontend**: **CHƯA BẮT ĐẦU**.
-
-### Nhiệm vụ tiếp theo khi bàn giao cho AI khác:
-> Xây dựng dự án **Frontend ReactJS (Vite) + Tailwind CSS + Shadcn UI + Redux Toolkit** tại thư mục dự án để kết nối với các API Backend trên.
+- **Frontend**: **ĐÃ HOÀN THÀNH 100%** (ReactJS, Vite, Tailwind CSS, Redux Toolkit, Recharts, Socket.io, Command Palette, Notification Center).
+- **Kế hoạch tiếp theo**: Xem chi tiết tại tập tin `KE_HOACH_SUA_CHUA_VA_NANG_CAP.md`.
