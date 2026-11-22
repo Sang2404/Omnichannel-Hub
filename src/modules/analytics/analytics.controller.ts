@@ -83,4 +83,22 @@ export class AnalyticsController {
       next(error);
     }
   }
+
+  async getSettlementOverview(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await analyticsService.getSettlementOverview();
+      successResponse({ res, message: 'Settlement overview retrieved successfully', data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getSettlementOrders(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const data = await analyticsService.getSettlementOrders(req.query as any);
+      successResponse({ res, message: 'Settlement orders retrieved successfully', data });
+    } catch (error) {
+      next(error);
+    }
+  }
 }

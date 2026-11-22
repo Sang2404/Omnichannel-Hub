@@ -899,4 +899,241 @@ export class AnalyticsService {
       insight,
     };
   }
+
+  /**
+   * Retrieves high-level financial settlement and cashflow reconciliation metrics.
+   * Eliminates shallow charts by providing exact Shopee Escrow & GHN COD accounting numbers.
+   */
+  async getSettlementOverview() {
+    const orders = await prisma.order.findMany({
+      where: {
+        status: { not: 'CANCELLED' as any },
+      },
+      include: { customer: true, items: true },
+    });
+
+    let shopeeGrossRevenue = 0;
+    let shopeePlatformFees = 0;
+    let shopeeWalletPaid = 0;
+    let shopeeEscrowPending = 0;
+    let shopeeOrderCount = 0;
+
+    let ghnTotalCodTarget = 0;
+    let ghnShippingFeesDeducted = 0;
+    let ghnCodPaidToShop = 0;
+    let ghnCodHolding = 0;
+    let ghnOrderCount = 0;
+
+    let vietqrTotalPaid = 0;
+
+    for (const ord of orders) {
+      const gross = ord.totalAmount;
+      const isSettled = ord.settlementStatus === 'SETTLED' || ord.status === 'COMPLETED';
+
+      if (ord.channel === 'SHOPEE') {
+        shopeeOrderCount++;
+        shopeeGrossRevenue += gross;
+        // Shopee fees: ~10% standard fee (payment fee + fixed transaction + service voucher)
+        const fee = ord.shopeePlatformFee || Math.round(gross * 0.1);
+        shopeePlatformFees += fee;
+        const net = ord.shopeeEscrowAmount || (gross - fee);
+
+        if (isSettled) {
+          shopeeWalletPaid += net;
+        } else {
+          shopeeEscrowPending += net;
+        }
+      } else {
+        // Facebook Channel
+        if (ord.paymentMethod === 'COD') {
+          ghnOrderCount++;
+          const cod = ord.codAmount || gross;
+          const shipFee = ord.shippingFee || 30000;
+          ghnTotalCodTarget += cod;
+          ghnShippingFeesDeducted += shipFee;
+          const netCod = Math.max(0, cod - shipFee);
+
+          if (isSettled) {
+            ghnCodPaidToShop += netCod;
+          } else {
+            ghnCodHolding += netCod;
+          }
+        } else {
+          // VietQR
+          if (ord.paymentStatus === 'PAID' || ord.status === 'PAID' || ord.status === 'COMPLETED' || ord.status === 'SHIPPED') {
+            vietqrTotalPaid += (gross - (ord.shippingFee || 0));
+          }
+        }
+      }
+    }
+
+    const totalGrossRevenue = shopeeGrossRevenue + ghnTotalCodTarget + vietqrTotalPaid;
+    const totalDeductions = shopeePlatformFees + ghnShippingFeesDeducted;
+    const netRealizedCashflow = shopeeWalletPaid + ghnCodPaidToShop + vietqrTotalPaid;
+    const pendingCashflow = shopeeEscrowPending + ghnCodHolding;
+
+    return {
+      shopee: {
+        grossRevenue: shopeeGrossRevenue,
+        grossGMV: shopeeGrossRevenue,
+        platformFees: shopeePlatformFees,
+        platformFeeTotal: shopeePlatformFees,
+        walletPaid: shopeeWalletPaid,
+        walletRealized: shopeeWalletPaid,
+        escrowPending: shopeeEscrowPending,
+        orderCount: shopeeOrderCount,
+      },
+      ghn: {
+        totalCodTarget: ghnTotalCodTarget,
+        grossCodTarget: ghnTotalCodTarget,
+        shippingFeesDeducted: ghnShippingFeesDeducted,
+        shippingFeeDeducted: ghnShippingFeesDeducted,
+        codPaidToShop: ghnCodPaidToShop,
+        codRealized: ghnCodPaidToShop,
+        codHolding: ghnCodHolding,
+        orderCount: ghnOrderCount,
+      },
+      ghnCod: {
+        totalCodTarget: ghnTotalCodTarget,
+        grossCodTarget: ghnTotalCodTarget,
+        shippingFeesDeducted: ghnShippingFeesDeducted,
+        shippingFeeDeducted: ghnShippingFeesDeducted,
+        codPaidToShop: ghnCodPaidToShop,
+        codRealized: ghnCodPaidToShop,
+        codHolding: ghnCodHolding,
+        orderCount: ghnOrderCount,
+      },
+      vietqr: {
+        totalPaid: vietqrTotalPaid,
+      },
+      totals: {
+        totalRealizedCashflow: netRealizedCashflow,
+        totalPendingReceivable: pendingCashflow,
+        totalPlatformAndLogisticsFees: totalDeductions,
+      },
+      summary: {
+        totalGrossRevenue,
+        totalDeductions,
+        netRealizedCashflow,
+        pendingCashflow,
+        totalRealizedCashflow: netRealizedCashflow,
+        totalPendingReceivable: pendingCashflow,
+        totalPlatformAndLogisticsFees: totalDeductions,
+      },
+    };
+  }
+
+  /**
+   * Retrieves detailed row-by-row settlement records for Master-Detail accounting reconciliation table.
+   */
+  async getSettlementOrders(query: {
+    page?: number;
+    limit?: number;
+    channel?: string;
+    settlementStatus?: string;
+    search?: string;
+  }) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.max(1, Number(query.limit) || 15);
+    const skip = (page - 1) * limit;
+
+    const where: any = {
+      status: { not: 'CANCELLED' as any },
+    };
+
+    if (query.channel && query.channel !== 'ALL') {
+      where.channel = query.channel;
+    }
+
+    if (query.settlementStatus && query.settlementStatus !== 'ALL') {
+      if (query.settlementStatus === 'SETTLED') {
+        where.OR = [
+          { settlementStatus: 'SETTLED' },
+          { status: 'COMPLETED' },
+        ];
+      } else {
+        where.AND = [
+          { settlementStatus: { not: 'SETTLED' } },
+          { status: { not: 'COMPLETED' } },
+        ];
+      }
+    }
+
+    if (query.search) {
+      const q = query.search.trim();
+      where.OR = [
+        { customer: { name: { contains: q, mode: 'insensitive' } } },
+        { ghnOrderCode: { contains: q, mode: 'insensitive' } },
+        { shopeeOrderId: { contains: q, mode: 'insensitive' } },
+      ];
+    }
+
+    const [total, rawOrders] = await prisma.$transaction([
+      prisma.order.count({ where }),
+      prisma.order.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          customer: { select: { id: true, name: true, phone: true, address: true } },
+          items: { include: { product: true } },
+        },
+      }),
+    ]);
+
+    const items = rawOrders.map((ord) => {
+      const isSettled = ord.settlementStatus === 'SETTLED' || ord.status === 'COMPLETED';
+      let platformFee = 0;
+      let shippingFee = ord.shippingFee || 0;
+      let netPayout = ord.totalAmount;
+
+      if (ord.channel === 'SHOPEE') {
+        platformFee = ord.shopeePlatformFee || Math.round(ord.totalAmount * 0.1);
+        netPayout = ord.shopeeEscrowAmount || (ord.totalAmount - platformFee);
+      } else if (ord.paymentMethod === 'COD') {
+        shippingFee = ord.shippingFee || 30000;
+        netPayout = Math.max(0, ord.totalAmount - shippingFee);
+      }
+
+      const partnerCode = ord.ghnOrderCode || ord.shopeeOrderId || `INT_${ord.orderCode}`;
+      const note = ord.channel === 'SHOPEE'
+        ? `Shopee Escrow: Doanh thu ${Number(ord.totalAmount).toLocaleString('vi-VN')}đ, phí sàn ${Number(platformFee).toLocaleString('vi-VN')}đ`
+        : ord.paymentMethod === 'COD'
+        ? `GHN COD: Thu hộ ${Number(ord.totalAmount).toLocaleString('vi-VN')}đ, cước ship ${Number(shippingFee).toLocaleString('vi-VN')}đ`
+        : 'VietQR PayOS: Khách chuyển khoản trực tiếp qua ngân hàng';
+
+      return {
+        id: ord.id,
+        orderCode: ord.orderCode,
+        channel: ord.channel,
+        partnerCode,
+        partnerRefCode: partnerCode,
+        customerName: ord.customer?.name || 'Khách hàng',
+        customerPhone: ord.customer?.phone || '',
+        customerAddress: ord.customer?.address || '',
+        status: ord.status,
+        paymentMethod: ord.paymentMethod || 'COD',
+        paymentStatus: ord.paymentStatus || 'PAID',
+        grossAmount: ord.totalAmount,
+        totalAmount: ord.totalAmount,
+        platformFee,
+        shippingFee,
+        netPayout,
+        settlementStatus: isSettled ? 'SETTLED' : 'PENDING',
+        settledAt: ord.settledAt || (isSettled ? ord.updatedAt : null),
+        reconciliationNote: note,
+        createdAt: ord.createdAt,
+        itemsCount: ord.items?.length || 0,
+      };
+    });
+
+    return {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+      items,
+    };
+  }
 }

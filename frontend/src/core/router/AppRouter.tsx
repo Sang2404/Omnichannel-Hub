@@ -1,5 +1,5 @@
-import React, { Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { Suspense, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { ProtectedRoute } from './ProtectedRoute';
 import { RoleGuard } from './RoleGuard';
 import { MainLayout } from '../../shared/layout/MainLayout';
@@ -31,6 +31,16 @@ const CustomerListPage = React.lazy(() =>
 const AnalyticsPage = React.lazy(() =>
   import('../../features/analytics/pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage }))
 );
+const SettlementReconciliationPage = React.lazy(() =>
+  import('../../features/analytics/pages/SettlementReconciliationPage').then((m) => ({
+    default: m.SettlementReconciliationPage,
+  }))
+);
+const CustomerChatSimulatorPage = React.lazy(() =>
+  import('../../features/chat/pages/CustomerChatSimulatorPage').then((m) => ({
+    default: m.CustomerChatSimulatorPage,
+  }))
+);
 const PlatformManagementPage = React.lazy(() =>
   import('../../features/admin/pages/PlatformManagementPage').then((m) => ({
     default: m.PlatformManagementPage,
@@ -48,14 +58,41 @@ const DefaultRedirect: React.FC = () => {
   return <Navigate to={user?.role === 'SUPER_ADMIN' ? '/platform' : '/dashboard'} replace />;
 };
 
+const ROUTE_TITLES: Record<string, string> = {
+  '/dashboard': 'Tổng quan vận hành | OmniHub',
+  '/chat': 'Hội thoại Messenger & Chốt đơn | OmniHub',
+  '/orders': 'Quản lý đơn hàng đa kênh | OmniHub',
+  '/products': 'Quản lý kho & Sản phẩm | OmniHub',
+  '/customers': 'Danh sách khách hàng | OmniHub',
+  '/analytics': 'Báo cáo & Phân tích BI | OmniHub',
+  '/reconciliation': 'Đối soát & Quyết toán sàn | OmniHub',
+  '/platform': 'Quản trị hệ thống SaaS | OmniHub',
+  '/login': 'Đăng nhập vận hành | OmniHub',
+  '/register': 'Đăng ký gian hàng mới | OmniHub',
+  '/demo-customer-chat': 'Mô phỏng trải nghiệm khách hàng | OmniHub',
+};
+
+const DocumentTitleHandler: React.FC = () => {
+  const location = useLocation();
+
+  useEffect(() => {
+    const title = ROUTE_TITLES[location.pathname] || 'OmniHub | Nền Tảng Quản Lý Bán Hàng Đa Kênh';
+    document.title = title;
+  }, [location.pathname]);
+
+  return null;
+};
+
 export const AppRouter: React.FC = () => {
   return (
     <BrowserRouter>
+      <DocumentTitleHandler />
       <Suspense fallback={<PageFallback />}>
         <Routes>
           {/* Public Routes */}
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/demo-customer-chat" element={<CustomerChatSimulatorPage />} />
 
           {/* Protected App Routes */}
           <Route element={<ProtectedRoute />}>
@@ -65,9 +102,10 @@ export const AppRouter: React.FC = () => {
                 <Route path="/platform" element={<PlatformManagementPage />} />
               </Route>
 
-              {/* Shop Owner (ADMIN) Analytics Route */}
+              {/* Shop Owner (ADMIN) Analytics & Financial Reconciliation Routes */}
               <Route element={<RoleGuard allowedRoles={['ADMIN']} />}>
                 <Route path="/analytics" element={<AnalyticsPage />} />
+                <Route path="/reconciliation" element={<SettlementReconciliationPage />} />
               </Route>
 
               {/* Shop Operational Routes (Shop Owner & Staff only) */}

@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { productApi, type Product, type CreateProductInput } from '../services/productApi';
 import { ShopeeSyncBadge } from '../../../shared/components/status-badges/ShopeeSyncBadge';
 import { ProductFormModal } from '../components/ProductFormModal';
-import { Package, Plus, Search, Edit2, Trash2, RefreshCw, AlertTriangle } from 'lucide-react';
+import { Package, Plus, Search, Edit2, Trash2, RefreshCw, AlertTriangle, Download } from 'lucide-react';
+import { exportToCSV } from '../../../shared/utils/csvExport';
 
 export const ProductListPage: React.FC = () => {
   const [products, setProducts] = useState<Product[]>([]);
@@ -52,6 +53,53 @@ export const ProductListPage: React.FC = () => {
   const lowStockCount = products.filter((p) => p.stock > 0 && p.stock <= 5).length;
   const outOfStockCount = products.filter((p) => p.stock === 0).length;
 
+  const handleExportStockCSV = () => {
+    if (filteredProducts.length === 0) {
+      alert('Không có dữ liệu sản phẩm để xuất.');
+      return;
+    }
+
+    const headers = [
+      'STT',
+      'Mã SKU',
+      'Tên Sản Phẩm',
+      'Giá Niêm Yết (VNĐ)',
+      'Tồn Kho Thực Tế',
+      'Mức Tồn Tối Thiểu',
+      'Tình Trạng Kho',
+      'Trọng Lượng (g)',
+      'Trạng Thái Shopee',
+      'Mã Shopee Item ID',
+      'Giá Bán Shopee (VNĐ)',
+    ];
+
+    const rows = filteredProducts.map((p, idx) => {
+      const stockStatus = p.stock === 0 ? 'Hết hàng' : p.stock <= 5 ? 'Sắp hết hàng' : 'Ổn định';
+      const shopeeStatus = p.shopeeItemMapping?.shopeeItemId
+        ? 'Đã liên kết Shopee'
+        : 'Chưa kết nối Shopee';
+      return [
+        idx + 1,
+        p.sku,
+        p.name,
+        p.price,
+        p.stock,
+        5,
+        stockStatus,
+        p.weight || 0,
+        shopeeStatus,
+        p.shopeeItemMapping?.shopeeItemId || 'N/A',
+        p.shopeeItemMapping?.shopeePrice || p.price,
+      ];
+    });
+
+    exportToCSV({
+      filename: `Bao_Cao_Ton_Kho_SanPham_${new Date().toISOString().slice(0, 10)}`,
+      headers,
+      rows,
+    });
+  };
+
   const filteredProducts = products.filter((p) => {
     const matchesSearch =
       p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -73,6 +121,14 @@ export const ProductListPage: React.FC = () => {
           <p className="text-sm text-slate-500 mt-1">Danh mục sản phẩm và trạng thái đồng bộ tồn kho đa kênh.</p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={handleExportStockCSV}
+            className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-sm font-semibold flex items-center gap-1.5 transition-colors shadow-xs"
+            title="Xuất danh mục tồn kho ra CSV (Excel)"
+          >
+            <Download className="h-4 w-4" />
+            <span>Xuất kho (CSV)</span>
+          </button>
           <button
             onClick={fetchProducts}
             className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg text-slate-700 text-sm font-medium flex items-center gap-1.5 transition-colors shadow-xs"

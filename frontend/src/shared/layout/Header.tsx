@@ -185,7 +185,12 @@ export const Header: React.FC<{ onOpenCommandPalette: () => void }> = ({ onOpenC
 
           {/* Notifications Dropdown Panel */}
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-[420px] bg-white border border-slate-200 rounded-xl shadow-2xl p-4 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setShowNotifications(false)}
+              />
+              <div className="absolute right-0 mt-2 w-[420px] bg-white border border-slate-200 rounded-xl shadow-2xl p-4 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-2.5">
                 <div className="flex items-center gap-2">
                   <Bell className="h-4.5 w-4.5 text-blue-600" />
@@ -272,7 +277,8 @@ export const Header: React.FC<{ onOpenCommandPalette: () => void }> = ({ onOpenC
                 )}
               </div>
             </div>
-          )}
+          </>
+        )}
         </div>
 
         {/* User Info & Logout */}

@@ -20,6 +20,7 @@ import {
 } from '../services/analyticsApi';
 import { ForecastComparisonWidget } from '../components/ForecastComparisonWidget';
 import { getSocketClient } from '../../../core/socket/socketClient';
+import { exportToCSV } from '../../../shared/utils/csvExport';
 
 // ─── Helpers ───
 
@@ -142,7 +143,7 @@ export const AnalyticsPage: React.FC = () => {
     : [];
 
   const totalAlerts = inventoryAlerts
-    ? inventoryAlerts.critical.length + inventoryAlerts.low.length
+    ? (inventoryAlerts.critical?.length || 0) + (inventoryAlerts.low?.length || 0)
     : 0;
 
   return (
@@ -190,30 +191,41 @@ export const AnalyticsPage: React.FC = () => {
                 alert('Không có dữ liệu xu hướng doanh thu để xuất.');
                 return;
               }
-              const headers = ['Ngày', 'Facebook (VNĐ)', 'Shopee (VNĐ)', 'Tổng Doanh Thu (VNĐ)'];
-              const rows = revenueChartData.map((d: { date: string; facebook: number; shopee: number; total: number }) => [
-                `"${d.date}"`,
-                d.facebook,
-                d.shopee,
-                d.total,
-              ]);
-              const csvContent =
-                'data:text/csv;charset=utf-8,\uFEFF' +
-                [headers.join(','), ...rows.map((e: (string | number)[]) => e.join(','))].join('\n');
-              const encodedUri = encodeURI(csvContent);
-              const link = document.createElement('a');
-              link.setAttribute('href', encodedUri);
-              link.setAttribute(
-                'download',
-                `Bao_Cao_Doanh_Thu_${timeframe}_${new Date().toISOString().slice(0, 10)}.csv`
-              );
-              document.body.appendChild(link);
-              link.click();
-              document.body.removeChild(link);
+              const headers = [
+                'STT',
+                'Ngày',
+                'Doanh Thu Facebook (VNĐ)',
+                'Doanh Thu Shopee (VNĐ)',
+                'Tổng Doanh Thu (VNĐ)',
+                'Cước Vận Chuyển GHN (VNĐ)',
+                'Phí Sàn Shopee (VNĐ)',
+                'Lợi Nhuận Ròng (VNĐ)',
+                'Tỷ Suất LN Ròng (%)',
+              ];
+              const rows = revenueChartData.map((d, idx) => {
+                const p = profitChartData[idx] || { shipping: 0, platformFee: 0, netProfit: d.total };
+                const margin = d.total > 0 ? ((p.netProfit / d.total) * 100).toFixed(1) + '%' : '0%';
+                return [
+                  idx + 1,
+                  d.date,
+                  d.facebook,
+                  d.shopee,
+                  d.total,
+                  p.shipping,
+                  p.platformFee,
+                  p.netProfit,
+                  margin,
+                ];
+              });
+              exportToCSV({
+                filename: `Bao_Cao_Doanh_Thu_Loi_Nhuan_${timeframe}_${new Date().toISOString().slice(0, 10)}`,
+                headers,
+                rows,
+              });
             }}
             disabled={loading}
             className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors disabled:opacity-50"
-            title="Xuất báo cáo doanh thu ra CSV (Excel)"
+            title="Xuất báo cáo tài chính doanh thu ra CSV (Excel)"
           >
             <Download className="h-4 w-4" />
             <span>Xuất CSV</span>
@@ -657,11 +669,11 @@ export const AnalyticsPage: React.FC = () => {
             {/* Funnel Steps */}
             <div className="lg:col-span-2 space-y-2.5">
               {[
-                { label: 'Tổng Cuộc Hội Thoại', count: chatConversion.funnel.totalConversations, rate: '100%', color: 'bg-slate-400', widthPercent: 100 },
-                { label: 'Hội Thoại Hoạt Động (≥2 tin)', count: chatConversion.funnel.activeConversations, rate: chatConversion.funnel.totalConversations > 0 ? `${((chatConversion.funnel.activeConversations / chatConversion.funnel.totalConversations) * 100).toFixed(1)}%` : '0%', color: 'bg-blue-500', widthPercent: chatConversion.funnel.totalConversations > 0 ? (chatConversion.funnel.activeConversations / chatConversion.funnel.totalConversations) * 100 : 0 },
-                { label: 'Đơn Hàng Được Tạo', count: chatConversion.funnel.ordersCreated, rate: `${chatConversion.rates.chatToOrder}%`, color: 'bg-indigo-500', widthPercent: chatConversion.funnel.totalConversations > 0 ? (chatConversion.funnel.ordersCreated / chatConversion.funnel.totalConversations) * 100 : 0 },
-                { label: 'Đã Thanh Toán (QR Code)', count: chatConversion.funnel.ordersPaid, rate: `${chatConversion.rates.orderToPaid}%`, color: 'bg-emerald-500', widthPercent: chatConversion.funnel.totalConversations > 0 ? (chatConversion.funnel.ordersPaid / chatConversion.funnel.totalConversations) * 100 : 0 },
-                { label: 'Hoàn Tất Giao Hàng', count: chatConversion.funnel.ordersCompleted, rate: `${chatConversion.rates.paidToCompleted}%`, color: 'bg-green-600', widthPercent: chatConversion.funnel.totalConversations > 0 ? (chatConversion.funnel.ordersCompleted / chatConversion.funnel.totalConversations) * 100 : 0 },
+                { label: 'Tổng Cuộc Hội Thoại', count: chatConversion?.funnel?.totalConversations || 0, rate: '100%', color: 'bg-slate-400', widthPercent: 100 },
+                { label: 'Hội Thoại Hoạt Động (≥2 tin)', count: chatConversion?.funnel?.activeConversations || 0, rate: (chatConversion?.funnel?.totalConversations || 0) > 0 ? `${(((chatConversion?.funnel?.activeConversations || 0) / (chatConversion?.funnel?.totalConversations || 1)) * 100).toFixed(1)}%` : '0%', color: 'bg-blue-500', widthPercent: (chatConversion?.funnel?.totalConversations || 0) > 0 ? ((chatConversion?.funnel?.activeConversations || 0) / (chatConversion?.funnel?.totalConversations || 1)) * 100 : 0 },
+                { label: 'Đơn Hàng Được Tạo', count: chatConversion?.funnel?.ordersCreated || 0, rate: `${chatConversion?.rates?.chatToOrder || 0}%`, color: 'bg-indigo-500', widthPercent: (chatConversion?.funnel?.totalConversations || 0) > 0 ? ((chatConversion?.funnel?.ordersCreated || 0) / (chatConversion?.funnel?.totalConversations || 1)) * 100 : 0 },
+                { label: 'Đã Thanh Toán (QR Code)', count: chatConversion?.funnel?.ordersPaid || 0, rate: `${chatConversion?.rates?.orderToPaid || 0}%`, color: 'bg-emerald-500', widthPercent: (chatConversion?.funnel?.totalConversations || 0) > 0 ? ((chatConversion?.funnel?.ordersPaid || 0) / (chatConversion?.funnel?.totalConversations || 1)) * 100 : 0 },
+                { label: 'Hoàn Tất Giao Hàng', count: chatConversion?.funnel?.ordersCompleted || 0, rate: `${chatConversion?.rates?.paidToCompleted || 0}%`, color: 'bg-green-600', widthPercent: (chatConversion?.funnel?.totalConversations || 0) > 0 ? ((chatConversion?.funnel?.ordersCompleted || 0) / (chatConversion?.funnel?.totalConversations || 1)) * 100 : 0 },
               ].map((step, i) => (
                 <div key={i} className="flex items-center gap-3.5">
                   <div className="w-52 shrink-0">

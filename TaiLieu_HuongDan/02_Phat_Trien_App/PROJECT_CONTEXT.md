@@ -40,8 +40,9 @@ enum Role {
 enum OrderStatus {
   PENDING_PAYMENT // Chờ quét mã QR
   PAID            // Đã thanh toán tự động (PayOS Webhook)
-  PROCESSING      // Đang chuẩn bị hàng
-  SHIPPED         // Đã giao cho bên GHN (Mã vận đơn)
+  PROCESSING      // Đang chuẩn bị hàng trong kho
+  PACKED          // Đã hoàn tất soạn đơn, in phiếu soạn, chờ bàn giao GHN
+  SHIPPED         // Đã bàn giao cho bên GHN (Mã vận đơn)
   COMPLETED       // Giao thành công
   CANCELLED       // Đơn bị hủy
 }

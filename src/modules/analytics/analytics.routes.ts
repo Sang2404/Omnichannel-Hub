@@ -17,6 +17,8 @@ router.get('/kpi-overview', validateRequest(analyticsQuerySchema, 'query'), cont
 router.get('/revenue-trend', validateRequest(analyticsQuerySchema, 'query'), controller.getRevenueTrend);
 router.get('/chat-conversion', validateRequest(analyticsQuerySchema, 'query'), controller.getChatConversion);
 router.get('/inventory-alerts', controller.getInventoryAlerts);
+router.get('/settlement/overview', controller.getSettlementOverview);
+router.get('/settlement/orders', controller.getSettlementOrders);
 
 // Financial Profit & Deep Business Intelligence - Shop Owner (ADMIN) only
 router.get('/channel-performance', requireRoles(Role.ADMIN), validateRequest(analyticsQuerySchema, 'query'), controller.getChannelPerformance);

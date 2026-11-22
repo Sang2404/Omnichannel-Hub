@@ -163,6 +163,70 @@ export interface ChatConversionReport {
   insight: string;
 }
 
+export interface SettlementOverview {
+  shopee: {
+    grossGMV: number;
+    platformFeeTotal: number;
+    walletRealized: number;
+    escrowPending: number;
+    orderCount: number;
+    grossRevenue?: number;
+    platformFees?: number;
+    walletPaid?: number;
+  };
+  ghnCod: {
+    grossCodTarget: number;
+    shippingFeeDeducted: number;
+    codRealized: number;
+    codHolding: number;
+    orderCount: number;
+  };
+  ghn?: {
+    totalCodTarget?: number;
+    grossCodTarget?: number;
+    shippingFeesDeducted?: number;
+    shippingFeeDeducted?: number;
+    codPaidToShop?: number;
+    codRealized?: number;
+    codHolding?: number;
+    orderCount?: number;
+  };
+  totals: {
+    totalRealizedCashflow: number;
+    totalPendingReceivable: number;
+    totalPlatformAndLogisticsFees: number;
+  };
+  summary?: {
+    totalGrossRevenue?: number;
+    totalDeductions?: number;
+    netRealizedCashflow?: number;
+    pendingCashflow?: number;
+    totalRealizedCashflow?: number;
+    totalPendingReceivable?: number;
+    totalPlatformAndLogisticsFees?: number;
+  };
+}
+
+export interface SettlementOrder {
+  id: string;
+  orderCode: number;
+  channel: 'FACEBOOK' | 'SHOPEE';
+  customerName: string;
+  customerPhone?: string;
+  customerAddress?: string;
+  totalAmount: number;
+  paymentMethod: 'COD' | 'VIETQR';
+  paymentStatus: 'UNPAID' | 'PAID' | 'REFUNDED';
+  settlementStatus: 'SETTLED' | 'PENDING' | 'DISPUTED';
+  platformFee: number;
+  shippingFee: number;
+  netPayout: number;
+  partnerRefCode: string;
+  partnerCode?: string;
+  reconciliationNote: string;
+  createdAt: string;
+}
+
 // ─── API Response Wrapper ───
 
 interface ApiResponse<T> {
@@ -204,5 +268,19 @@ export const analyticsApi = {
 
   getChatConversion: async (period: string = '30d'): Promise<ApiResponse<ChatConversionReport>> => {
     return axiosClient.get('/analytics/chat-conversion', { params: { period } });
+  },
+
+  getSettlementOverview: async (): Promise<ApiResponse<SettlementOverview>> => {
+    return axiosClient.get('/analytics/settlement/overview');
+  },
+
+  getSettlementOrders: async (params?: {
+    channel?: string;
+    settlementStatus?: string;
+    search?: string;
+    limit?: number;
+    page?: number;
+  }): Promise<ApiResponse<SettlementOrder[]>> => {
+    return axiosClient.get('/analytics/settlement/orders', { params });
   },
 };

@@ -108,6 +108,20 @@ export async function processFacebookMessagePayload(payload: FacebookMessagePayl
       logger.warn(`Failed to broadcast via Socket.io (server might not be bound yet): ${socketErr}`);
     }
 
+    // 7. Trigger AI Auto-Closing Engine if eligible
+    try {
+      const { ChatService } = await import('../modules/chat/chat.service');
+      const chatService = new ChatService();
+      await chatService.autoCloseOrderIfEligible({
+        customer,
+        conversationId: conversation.id,
+        text,
+        senderId,
+      });
+    } catch (autoErr) {
+      logger.warn('Auto-order check encountered error:', autoErr);
+    }
+
     return message;
   } catch (error) {
     logger.error(`Failed to process message payload for sender ${senderId}:`, error);

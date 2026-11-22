@@ -57,5 +57,30 @@ export class OrderController {
       next(error);
     }
   }
-}
 
+  async pack(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const order = await orderService.packOrder(req.params.id);
+      successResponse({
+        res,
+        message: 'Order confirmed packed successfully',
+        data: order,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async handover(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const order = await orderService.handoverOrder(req.params.id);
+      successResponse({
+        res,
+        message: 'Order handed over to shipping courier successfully',
+        data: order,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+}

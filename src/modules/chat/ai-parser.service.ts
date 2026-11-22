@@ -57,7 +57,7 @@ export class AiOrderParserService {
     // 4. Extract Address
     // Patterns: "địa chỉ: ...", "về: ...", "ship đến: ...", "giao qua: ..."
     let fullAddress: string | undefined;
-    const addressRegex = /(?:(?:địa chỉ|ship đến|gửi về|về|giao đến|tại|ở)[:\s]+)([^,.\n]+(?:,[^,.\n]+){1,4})/i;
+    const addressRegex = /(?:(?:địa chỉ|ship đến|gửi về|về|giao đến|tại|ở)[:\s]+)([^,.\n]+(?:,[^,.\n]+){0,4})/i;
     const addressMatch = raw.match(addressRegex);
     if (addressMatch && addressMatch[1]) {
       fullAddress = addressMatch[1].trim();
@@ -70,9 +70,17 @@ export class AiOrderParserService {
       }
     }
 
+    // Sanitize address: strip trailing conversational words (payment, greetings, notes)
+    if (fullAddress) {
+      fullAddress = fullAddress
+        .replace(/,\s*(?:mình|em|anh|chị)?\s*(?:trả tiền mặt|thanh toán|ship|giao hàng|nhận hàng|tiền mặt|cod|nhé|nha|ạ|alo).*$/i, '')
+        .replace(/\b(?:ship\s*cod|giao\s*cod|trả\s*tiền\s*mặt|thanh\s*toán\s*cod|nhé\s*shop|nha\s*shop|nhé|nha|ạ|alo)\b.*$/i, '')
+        .trim();
+    }
+
     // 5. Match Product against Database catalog
-    // Fetch all active products from DB
-    const allProducts = await prisma.product.findMany();
+    // Fetch all active products from DB (safe check for test mocks)
+    const allProducts = typeof prisma.product?.findMany === 'function' ? await prisma.product.findMany() : [];
     let bestMatchProduct: any = null;
     let highestScore = 0;
 

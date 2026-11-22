@@ -1,12 +1,21 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { chatApi, type Conversation, type Message } from '../services/chatApi';
 import { orderApi, type Order } from '../../order/services/orderApi';
 import { QuickOrderDrawer } from '../components/QuickOrderDrawer';
 import { FacebookConnectCard } from '../components/FacebookConnectCard';
-import { MessageSquare, Send, Plus, Search, QrCode, Tag, ChevronDown, Check, Phone, MapPin, RotateCcw } from 'lucide-react';
+import { MessageSquare, Send, Plus, Search, QrCode, Tag, ChevronDown, Check, Phone, MapPin, RotateCcw, Zap, Smartphone, ExternalLink, CheckCircle2 } from 'lucide-react';
 import { getSocketClient } from '../../../core/socket/socketClient';
 
-export type CustomerTagKey = 'NEW' | 'ORDERED' | 'VIP' | 'WARNING';
+export type CustomerTagKey =
+  | 'VIP'
+  | 'LOYAL'
+  | 'ORDERED'
+  | 'POTENTIAL'
+  | 'CONSULTING'
+  | 'NEW'
+  | 'AT_RISK'
+  | 'WARNING';
 
 export interface CustomerTag {
   key: CustomerTagKey;
@@ -16,10 +25,21 @@ export interface CustomerTag {
 }
 
 export const CUSTOMER_TAGS: Record<CustomerTagKey, CustomerTag> = {
-  NEW: { key: 'NEW', label: 'Khách mới', color: 'text-blue-700 border-blue-200 bg-blue-50', badgeBg: 'bg-blue-500' },
-  ORDERED: { key: 'ORDERED', label: 'Khách đã mua', color: 'text-emerald-700 border-emerald-200 bg-emerald-50', badgeBg: 'bg-emerald-500' },
   VIP: { key: 'VIP', label: 'Khách VIP', color: 'text-purple-700 border-purple-200 bg-purple-50', badgeBg: 'bg-purple-500' },
+  LOYAL: { key: 'LOYAL', label: 'Khách thân thiết', color: 'text-indigo-700 border-indigo-200 bg-indigo-50', badgeBg: 'bg-indigo-500' },
+  ORDERED: { key: 'ORDERED', label: 'Khách đã mua', color: 'text-emerald-700 border-emerald-200 bg-emerald-50', badgeBg: 'bg-emerald-500' },
+  POTENTIAL: { key: 'POTENTIAL', label: 'Khách tiềm năng', color: 'text-cyan-700 border-cyan-200 bg-cyan-50', badgeBg: 'bg-cyan-500' },
+  CONSULTING: { key: 'CONSULTING', label: 'Đang tư vấn', color: 'text-amber-700 border-amber-200 bg-amber-50', badgeBg: 'bg-amber-500' },
+  NEW: { key: 'NEW', label: 'Khách mới', color: 'text-blue-700 border-blue-200 bg-blue-50', badgeBg: 'bg-blue-500' },
+  AT_RISK: { key: 'AT_RISK', label: 'Nguy cơ rời bỏ', color: 'text-orange-700 border-orange-200 bg-orange-50', badgeBg: 'bg-orange-500' },
   WARNING: { key: 'WARNING', label: 'Cảnh báo boom', color: 'text-rose-700 border-rose-200 bg-rose-50', badgeBg: 'bg-rose-500' },
+};
+
+export const getCustomerTag = (key?: string | null): CustomerTag => {
+  if (key && (CUSTOMER_TAGS as Record<string, CustomerTag>)[key]) {
+    return (CUSTOMER_TAGS as Record<string, CustomerTag>)[key];
+  }
+  return CUSTOMER_TAGS.NEW;
 };
 
 /**
@@ -95,8 +115,37 @@ export const ChatPage: React.FC = () => {
   const [detectedOrderPhone, setDetectedOrderPhone] = useState<string>('');
   const [detectedOrderAddress, setDetectedOrderAddress] = useState<string>('');
 
+  // Auto-Order Closing toggle state
+  const [autoOrderClosing, setAutoOrderClosing] = useState<boolean>(true);
+  const [toggleLoading, setToggleLoading] = useState<boolean>(false);
+
   // Auto-scroll ref
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const fetchAutoOrderSetting = async () => {
+    try {
+      const res = await chatApi.getAutoOrderSetting();
+      if (res.success && res.data) {
+        setAutoOrderClosing(res.data.autoOrderClosing);
+      }
+    } catch (err) {
+      console.error('Failed to get auto-order setting', err);
+    }
+  };
+
+  const handleToggleAutoOrder = async () => {
+    setToggleLoading(true);
+    try {
+      const res = await chatApi.updateAutoOrderSetting(!autoOrderClosing);
+      if (res.success && res.data) {
+        setAutoOrderClosing(res.data.autoOrderClosing);
+      }
+    } catch (err) {
+      console.error('Failed to toggle auto order', err);
+    } finally {
+      setToggleLoading(false);
+    }
+  };
 
   const fetchConversations = async () => {
     try {
@@ -108,8 +157,9 @@ export const ChatPage: React.FC = () => {
         // Khôi phục nhãn phân loại thủ công đã lưu trong PostgreSQL Supabase
         const dbTags: Record<string, CustomerTagKey> = {};
         list.forEach((c: Conversation) => {
-          if (c.customer.customTag && CUSTOMER_TAGS[c.customer.customTag as CustomerTagKey]) {
-            dbTags[c.id] = c.customer.customTag as CustomerTagKey;
+          const tag = c.customer?.customTag as CustomerTagKey | undefined;
+          if (tag && CUSTOMER_TAGS[tag]) {
+            dbTags[c.id] = tag;
           }
         });
         setManualTags((prev) => ({ ...dbTags, ...prev }));
@@ -152,6 +202,7 @@ export const ChatPage: React.FC = () => {
   useEffect(() => {
     fetchConversations();
     fetchOrders();
+    fetchAutoOrderSetting();
   }, []);
 
   useEffect(() => {
@@ -215,7 +266,7 @@ export const ChatPage: React.FC = () => {
   const filteredConversations = conversations.filter((c) => {
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
-    const nameMatch = c.customer.name.toLowerCase().includes(q);
+    const nameMatch = (c.customer?.name || '').toLowerCase().includes(q);
     const msgMatch = c.lastMessage ? c.lastMessage.toLowerCase().includes(q) : false;
     return nameMatch || msgMatch;
   });
@@ -260,13 +311,13 @@ export const ChatPage: React.FC = () => {
 
   // Check if staff manually chose a custom tag for this customer (persisted in DB or local state)
   const isManualOverride = Boolean(
-    activeConversation && (manualTags[activeConversation.id] || activeConversation.customer.customTag)
+    activeConversation && (manualTags[activeConversation.id] || activeConversation.customer?.customTag)
   );
-  const activeTagKey: CustomerTagKey = (
-    (activeConversation && (manualTags[activeConversation.id] || (activeConversation.customer.customTag as CustomerTagKey)))
+  const activeTagKey = (
+    (activeConversation && (manualTags[activeConversation.id] || (activeConversation.customer?.customTag as CustomerTagKey)))
     || autoTagInfo.tag
   );
-  const activeTag = CUSTOMER_TAGS[activeTagKey];
+  const activeTag = getCustomerTag(activeTagKey);
 
   // Save manual tag change to database & local state
   const handleSelectTag = async (k: CustomerTagKey) => {
@@ -334,9 +385,20 @@ export const ChatPage: React.FC = () => {
           <div>
             {/* Header Search */}
             <div className="p-3 border-b border-slate-200">
-              <div className="flex items-center gap-2 mb-2">
-                <MessageSquare className="h-4 w-4 text-blue-600" />
-                <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider">Hội thoại Messenger</h3>
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2">
+                  <MessageSquare className="h-4 w-4 text-blue-600" />
+                  <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider">Hội thoại Messenger</h3>
+                </div>
+                <div
+                  className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200"
+                  title={autoOrderClosing ? 'Chế độ AI tự động chốt đơn đang BẬT' : 'Chế độ tạo đơn thủ công (TẮT)'}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${autoOrderClosing ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                  <span className="text-[10px] font-bold text-slate-600">
+                    {autoOrderClosing ? 'AI Auto' : 'Thủ công'}
+                  </span>
+                </div>
               </div>
               <div className="relative">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
@@ -357,19 +419,19 @@ export const ChatPage: React.FC = () => {
               ) : filteredConversations.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-400">Không tìm thấy hội thoại phù hợp</div>
               ) : (
-                filteredConversations.map((c) => {
+                filteredConversations.map((c, idx) => {
                   const isActive = activeConversation?.id === c.id;
                   const cOrders = allOrders.filter((o) => o.customerId === c.customerId);
-                  const isCManual = Boolean(manualTags[c.id] || c.customer.customTag);
+                  const isCManual = Boolean(manualTags[c.id] || c.customer?.customTag);
                   const cTagKey = (
                     manualTags[c.id] ||
-                    (c.customer.customTag as CustomerTagKey) ||
+                    (c.customer?.customTag as CustomerTagKey) ||
                     autoClassifyCustomer(cOrders).tag
                   );
-                  const cTag = CUSTOMER_TAGS[cTagKey] || CUSTOMER_TAGS.NEW;
+                  const cTag = getCustomerTag(cTagKey);
                   return (
                     <button
-                      key={c.id}
+                      key={c.id || `conv-${idx}`}
                       onClick={() => {
                         setActiveConversation(c);
                         setIsTagDropdownOpen(false);
@@ -382,19 +444,19 @@ export const ChatPage: React.FC = () => {
                     >
                       <div className="relative shrink-0">
                         <div className="h-10 w-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-sm shadow-xs">
-                          {c.customer.name[0]}
+                          {c.customer?.name?.[0] || 'K'}
                         </div>
-                        <span className={`absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white ${cTag.badgeBg}`} />
+                        <span className={`absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white ${cTag?.badgeBg || 'bg-blue-500'}`} />
                       </div>
                       <div className="flex-1 overflow-hidden">
                         <div className="flex items-center justify-between">
-                          <span className="font-bold text-slate-900 text-sm truncate">{c.customer.name}</span>
+                          <span className="font-bold text-slate-900 text-sm truncate">{c.customer?.name || 'Khách hàng'}</span>
                           <span className="text-xs text-slate-400 font-mono">FB</span>
                         </div>
                         <p className="text-xs text-slate-500 truncate mt-0.5 leading-normal">{c.lastMessage || 'Chưa có tin nhắn'}</p>
                         <div className="mt-1 flex items-center gap-1.5">
-                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${cTag.color}`}>
-                            {cTag.label}
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${cTag?.color || 'text-blue-700 border-blue-200 bg-blue-50'}`}>
+                            {cTag?.label || 'Khách mới'}
                           </span>
                           {isCManual && (
                             <span className="text-[9px] text-slate-400 font-normal">thủ công</span>
@@ -409,29 +471,29 @@ export const ChatPage: React.FC = () => {
           </div>
         </div>
 
-        {/* CỘT 2: CHAT THREAD WINDOW (Flex 1) */}
-        <div className="flex-1 flex flex-col justify-between bg-white">
+        {/* CỘT 2: CHAT THREAD WINDOW (Flex 1, min-w-0 prevents pushing Cột 3 off-screen) */}
+        <div className="flex-1 min-w-0 flex flex-col justify-between bg-white">
           {activeConversation ? (
             <>
               {/* Header Window */}
               <div className="px-6 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
                 <div className="flex items-center gap-3">
                   <div className="h-9 w-9 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-sm shadow-xs">
-                    {activeConversation.customer.name[0]}
+                    {activeConversation.customer?.name?.[0] || 'K'}
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="font-bold text-slate-900 text-base">{activeConversation.customer.name}</h3>
+                      <h3 className="font-bold text-slate-900 text-base">{activeConversation.customer?.name || 'Khách hàng'}</h3>
                       {/* Tag Dropdown Badge */}
                       <div className="relative">
                         <button
                           type="button"
                           onClick={() => setIsTagDropdownOpen(!isTagDropdownOpen)}
-                          className={`px-2.5 py-1 text-[11px] font-semibold rounded-full border flex items-center gap-1.5 transition-all shadow-2xs hover:opacity-90 ${activeTag.color}`}
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded-full border flex items-center gap-1.5 transition-all shadow-2xs hover:opacity-90 ${activeTag?.color || 'text-blue-700 border-blue-200 bg-blue-50'}`}
                           title={isManualOverride ? 'Đã chỉnh sửa thủ công (lưu vĩnh viễn vào hệ thống)' : `Tự động nhận diện: ${autoTagInfo.reason}`}
                         >
-                          <span className={`h-1.5 w-1.5 rounded-full ${activeTag.badgeBg}`} />
-                          <span>{activeTag.label}</span>
+                          <span className={`h-1.5 w-1.5 rounded-full ${activeTag?.badgeBg || 'bg-blue-500'}`} />
+                          <span>{activeTag?.label || 'Khách mới'}</span>
                           {isManualOverride && (
                             <span className="text-[9px] px-1 py-0.2 font-medium bg-black/10 rounded">Thủ công</span>
                           )}
@@ -439,7 +501,12 @@ export const ChatPage: React.FC = () => {
                         </button>
 
                         {isTagDropdownOpen && (
-                          <div className="absolute left-0 mt-2 w-56 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl shadow-xl z-40 py-1.5 text-xs animate-in fade-in zoom-in-95 duration-150">
+                          <>
+                            <div
+                              className="fixed inset-0 z-30"
+                              onClick={() => setIsTagDropdownOpen(false)}
+                            />
+                            <div className="absolute left-0 mt-2 w-56 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl shadow-xl z-40 py-1.5 text-xs animate-in fade-in zoom-in-95 duration-150">
                             <div className="px-3 py-1.5 flex items-center justify-between border-b border-slate-100">
                               <span className="font-bold text-slate-500 uppercase text-[10px] tracking-wider">
                                 Phân loại khách
@@ -485,13 +552,14 @@ export const ChatPage: React.FC = () => {
                                 >
                                   <RotateCcw className="h-3 w-3 text-blue-600" />
                                   <span>
-                                    Khôi phục tự động ({CUSTOMER_TAGS[autoTagInfo.tag].label})
+                                    Khôi phục tự động ({getCustomerTag(autoTagInfo.tag).label})
                                   </span>
                                 </button>
                               </div>
                             )}
                           </div>
-                        )}
+                        </>
+                      )}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium mt-0.5">
@@ -501,40 +569,110 @@ export const ChatPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Single Primary Quick Order Trigger Button */}
-                <button
-                  onClick={() => {
-                    setDetectedOrderPhone(detectedPhone || activeConversation.customer.phone || '');
-                    setDetectedOrderAddress(detectedAddress || activeConversation.customer.address || '');
-                    setIsQuickOrderOpen(true);
-                  }}
-                  className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
-                  title="Mở form tạo đơn hàng (tự động điền SĐT & Địa chỉ)"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Tạo đơn</span>
-                  {(detectedPhone || detectedAddress) && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse" />
-                  )}
-                </button>
+                {/* Header Action Controls */}
+                <div className="flex items-center gap-2.5">
+                  {/* AI Auto-Order Toggle Switch */}
+                  <div
+                    className="flex items-center gap-2 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg hover:border-slate-300 transition-colors"
+                    title={
+                      autoOrderClosing
+                        ? 'AI Đang BẬT: Hệ thống tự động nhận diện tin nhắn và tạo mã đơn COD ngay'
+                        : 'AI Đang TẮT: Nhân viên chủ động lên đơn thủ công'
+                    }
+                  >
+                    <div className="flex items-center gap-1.5 text-xs text-slate-700 font-medium">
+                      <Zap
+                        className={`h-3.5 w-3.5 ${
+                          autoOrderClosing ? 'text-amber-500 fill-amber-500' : 'text-slate-400'
+                        }`}
+                      />
+                      <span className="hidden xl:inline text-xs">Tự động chốt đơn:</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleToggleAutoOrder}
+                      disabled={toggleLoading}
+                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                        autoOrderClosing ? 'bg-blue-600' : 'bg-slate-300'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                          autoOrderClosing ? 'translate-x-4' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                    <span
+                      className={`text-[10px] font-bold ${
+                        autoOrderClosing ? 'text-blue-700' : 'text-slate-400'
+                      }`}
+                    >
+                      {autoOrderClosing ? 'BẬT' : 'TẮT'}
+                    </span>
+                  </div>
+
+                  {/* Discrete Mobile Simulation Link */}
+                  <a
+                    href="/demo-customer-chat"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                    title="Mở kênh nhắn tin khách hàng mô phỏng (Tab mới)"
+                  >
+                    <Smartphone className="h-4 w-4" />
+                  </a>
+
+                  {/* Quick Order Trigger Button */}
+                  <button
+                    onClick={() => {
+                      setDetectedOrderPhone(detectedPhone || activeConversation.customer?.phone || '');
+                      setDetectedOrderAddress(detectedAddress || activeConversation.customer?.address || '');
+                      setIsQuickOrderOpen(true);
+                    }}
+                    className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                    title="Mở form tạo đơn hàng (tự động điền SĐT & Địa chỉ)"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Tạo đơn</span>
+                    {(detectedPhone || detectedAddress) && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {/* Messages Scroll Thread */}
               <div className="flex-1 p-6 overflow-y-auto space-y-4 bg-[#f8fafc]">
-                {messages.map((m) => {
+                {messages.map((m, idx) => {
                   const isCustomer = m.senderType === 'CUSTOMER';
                   const isQR = m.messageType === 'QR_CODE';
+                  const isOrderConfirm =
+                    !isCustomer &&
+                    (m.content.includes('xác nhận lên đơn hàng') ||
+                      m.content.includes('chốt đơn thành công'));
+
                   return (
-                    <div key={m.id} className={`flex ${isCustomer ? 'justify-start' : 'justify-end'}`}>
+                    <div
+                      key={m.id || `msg-${idx}`}
+                      className={`flex ${isCustomer ? 'justify-start' : 'justify-end'}`}
+                    >
                       <div
                         className={`max-w-lg p-3.5 rounded-2xl text-sm leading-relaxed shadow-xs ${
                           isCustomer
                             ? 'bg-white text-slate-800 border border-slate-200 rounded-bl-none'
                             : isQR
                             ? 'bg-blue-50 text-blue-900 border border-blue-200 rounded-br-none'
+                            : isOrderConfirm
+                            ? 'bg-emerald-50 text-slate-900 border border-emerald-200 rounded-br-none'
                             : 'bg-blue-600 text-white rounded-br-none'
                         }`}
                       >
+                        {isOrderConfirm && (
+                          <div className="flex items-center gap-2 font-bold text-emerald-800 pb-2 mb-2 border-b border-emerald-200 text-xs">
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                            <span>XÁC NHẬN ĐƠN HÀNG THÀNH CÔNG</span>
+                          </div>
+                        )}
                         {isQR && (
                           <div className="space-y-2.5">
                             <div className="flex items-center gap-2 font-bold text-blue-700 pb-2 border-b border-blue-200 text-sm">
@@ -561,8 +699,21 @@ export const ChatPage: React.FC = () => {
                           </div>
                         )}
                         <p className="whitespace-pre-line leading-relaxed">{m.content}</p>
-                        <span className={`text-xs mt-1.5 block text-right ${isCustomer ? 'text-slate-400' : isQR ? 'text-blue-500' : 'text-blue-100'}`}>
-                          {new Date(m.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                        <span
+                          className={`text-xs mt-1.5 block text-right ${
+                            isCustomer
+                              ? 'text-slate-400'
+                              : isQR
+                              ? 'text-blue-500'
+                              : isOrderConfirm
+                              ? 'text-emerald-700'
+                              : 'text-blue-100'
+                          }`}
+                        >
+                          {new Date(m.createdAt).toLocaleTimeString('vi-VN', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
                         </span>
                       </div>
                     </div>
@@ -620,13 +771,13 @@ export const ChatPage: React.FC = () => {
             <div className="space-y-4">
               <div className="text-center pb-3 border-b border-slate-200">
                 <div className="h-12 w-12 rounded-full bg-blue-600 text-white font-bold text-lg flex items-center justify-center mx-auto mb-2 shadow-xs">
-                  {activeConversation.customer.name[0]}
+                  {activeConversation.customer?.name?.[0] || 'K'}
                 </div>
-                <h4 className="font-bold text-slate-900 text-base">{activeConversation.customer.name}</h4>
+                <h4 className="font-bold text-slate-900 text-base">{activeConversation.customer?.name || 'Khách hàng'}</h4>
                 <p className="text-xs text-slate-500 mt-0.5">Kênh: Facebook Messenger</p>
                 <div className="mt-2.5 flex flex-col items-center gap-1">
-                  <span className={`text-xs font-bold px-3 py-1 rounded-full border shadow-2xs ${activeTag.color}`}>
-                    {activeTag.label}
+                  <span className={`text-xs font-bold px-3 py-1 rounded-full border shadow-2xs ${activeTag?.color || 'text-blue-700 border-blue-200 bg-blue-50'}`}>
+                    {activeTag?.label || 'Khách mới'}
                   </span>
                   <span className="text-[10px] text-slate-400">
                     {isManualOverride ? 'Đã chỉnh sửa thủ công' : `Tự động: ${autoTagInfo.reason}`}
@@ -641,14 +792,14 @@ export const ChatPage: React.FC = () => {
                     <Phone className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                     <span className="text-xs text-slate-500">SĐT:</span>
                     <strong className="text-slate-900 font-mono text-xs tabular-nums">
-                      {activeConversation.customer.phone || detectedPhone || 'Chưa cập nhật'}
+                      {activeConversation.customer?.phone || detectedPhone || 'Chưa cập nhật'}
                     </strong>
                   </div>
                   <div className="flex items-start gap-2">
                     <MapPin className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" />
                     <span className="text-xs text-slate-500">Địa chỉ:</span>
                     <strong className="text-slate-900 text-xs">
-                      {activeConversation.customer.address || 'Chưa cập nhật'}
+                      {activeConversation.customer?.address || 'Chưa cập nhật'}
                     </strong>
                   </div>
                 </div>
@@ -662,8 +813,8 @@ export const ChatPage: React.FC = () => {
                 </div>
                 {customerOrders.length > 0 ? (
                   <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                    {customerOrders.slice(0, 5).map((o) => (
-                      <div key={o.id} className="p-2.5 bg-white border border-slate-200 rounded-lg text-xs space-y-1 shadow-2xs">
+                    {customerOrders.slice(0, 5).map((o, idx) => (
+                      <div key={o.id || `order-${idx}`} className="p-2.5 bg-white border border-slate-200 rounded-lg text-xs space-y-1 shadow-2xs">
                         <div className="flex items-center justify-between font-semibold">
                           <span className="text-slate-900 font-mono">#{o.orderCode}</span>
                           <span className="text-blue-600 font-bold">{Number(o.totalAmount).toLocaleString('vi-VN')}đ</span>
@@ -671,7 +822,17 @@ export const ChatPage: React.FC = () => {
                         <div className="flex items-center justify-between text-slate-500">
                           <span>{new Date(o.createdAt).toLocaleDateString('vi-VN')}</span>
                           <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700">
-                            {o.status === 'PAID' ? 'Đã thanh toán' : o.status === 'SHIPPED' ? 'Đang giao' : o.status === 'COMPLETED' ? 'Hoàn tất' : o.status === 'CANCELLED' ? 'Đã hủy' : 'Chờ thanh toán'}
+                            {o.status === 'PAID'
+                              ? 'Đã thanh toán'
+                              : o.status === 'PACKED'
+                              ? 'Đã soạn hàng'
+                              : o.status === 'SHIPPED'
+                              ? 'Đang giao'
+                              : o.status === 'COMPLETED'
+                              ? 'Hoàn tất'
+                              : o.status === 'CANCELLED'
+                              ? 'Đã hủy'
+                              : 'Đang xử lý'}
                           </span>
                         </div>
                       </div>
@@ -693,12 +854,12 @@ export const ChatPage: React.FC = () => {
             isOpen={isQuickOrderOpen}
             onClose={() => setIsQuickOrderOpen(false)}
             customerId={activeConversation.customerId}
-            customerName={activeConversation.customer.name}
+            customerName={activeConversation.customer?.name || 'Khách hàng'}
             conversationId={activeConversation.id}
-            initialPhone={detectedOrderPhone || activeConversation.customer.phone || ''}
-            initialAddress={detectedOrderAddress || activeConversation.customer.address || ''}
-            originalPhone={activeConversation.customer.phone || ''}
-            originalAddress={activeConversation.customer.address || ''}
+            initialPhone={detectedOrderPhone || activeConversation.customer?.phone || ''}
+            initialAddress={detectedOrderAddress || activeConversation.customer?.address || ''}
+            originalPhone={activeConversation.customer?.phone || ''}
+            originalAddress={activeConversation.customer?.address || ''}
             onCustomerUpdated={(updated) => {
               setActiveConversation((prev) => {
                 if (!prev) return null;
@@ -706,8 +867,8 @@ export const ChatPage: React.FC = () => {
                   ...prev,
                   customer: {
                     ...prev.customer,
-                    phone: updated.phone ?? prev.customer.phone,
-                    address: updated.address ?? prev.customer.address,
+                    phone: updated.phone ?? prev.customer?.phone,
+                    address: updated.address ?? prev.customer?.address,
                   },
                 };
               });
@@ -718,8 +879,8 @@ export const ChatPage: React.FC = () => {
                         ...c,
                         customer: {
                           ...c.customer,
-                          phone: updated.phone ?? c.customer.phone,
-                          address: updated.address ?? c.customer.address,
+                          phone: updated.phone ?? c.customer?.phone,
+                          address: updated.address ?? c.customer?.address,
                         },
                       }
                     : c

@@ -173,7 +173,9 @@ export const DashboardPage: React.FC = () => {
   ];
 
   const totalStockAlerts =
-    inventoryAlerts ? inventoryAlerts.critical.length + inventoryAlerts.low.length : 0;
+    inventoryAlerts
+      ? (inventoryAlerts.critical?.length || 0) + (inventoryAlerts.low?.length || 0)
+      : 0;
 
   return (
     <div className="space-y-6 pb-12">
@@ -708,31 +710,31 @@ export const DashboardPage: React.FC = () => {
               {[
                 {
                   label: '1. Khách chat Messenger',
-                  count: chatReport?.funnel.totalConversations || 0,
+                  count: chatReport?.funnel?.totalConversations || 0,
                   sub: '100%',
                 },
                 {
                   label: '2. Tương tác sâu (≥2 tin nhắn)',
-                  count: chatReport?.funnel.activeConversations || 0,
+                  count: chatReport?.funnel?.activeConversations || 0,
                   sub:
-                    chatReport && chatReport.funnel.totalConversations > 0
-                      ? `${((chatReport.funnel.activeConversations / chatReport.funnel.totalConversations) * 100).toFixed(1)}%`
+                    (chatReport?.funnel?.totalConversations || 0) > 0
+                      ? `${(((chatReport?.funnel?.activeConversations || 0) / (chatReport?.funnel?.totalConversations || 1)) * 100).toFixed(1)}%`
                       : '0%',
                 },
                 {
                   label: '3. Đơn hàng khởi tạo',
-                  count: chatReport?.funnel.ordersCreated || 0,
-                  sub: `${chatReport?.rates.chatToOrder || 0}%`,
+                  count: chatReport?.funnel?.ordersCreated || 0,
+                  sub: `${chatReport?.rates?.chatToOrder || 0}%`,
                 },
                 {
                   label: '4. Đã quét VietQR PayOS (PAID)',
-                  count: chatReport?.funnel.ordersPaid || 0,
-                  sub: `${chatReport?.rates.orderToPaid || 0}%`,
+                  count: chatReport?.funnel?.ordersPaid || 0,
+                  sub: `${chatReport?.rates?.orderToPaid || 0}%`,
                 },
                 {
                   label: '5. Cấp vận đơn GHN thành công',
-                  count: chatReport?.funnel.ordersCompleted || 0,
-                  sub: `${chatReport?.rates.paidToCompleted || 0}%`,
+                  count: chatReport?.funnel?.ordersCompleted || 0,
+                  sub: `${chatReport?.rates?.paidToCompleted || 0}%`,
                 },
               ].map((step, idx) => (
                 <div key={idx} className="space-y-1">

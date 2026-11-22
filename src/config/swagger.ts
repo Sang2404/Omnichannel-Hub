@@ -66,10 +66,10 @@ const swaggerDefinition = {
         type: 'object',
         properties: {
           id: { type: 'string', format: 'uuid' },
-          sku: { type: 'string', example: 'SP-001' },
-          name: { type: 'string', example: 'Tai Nghe Bluetooth' },
+          sku: { type: 'string', example: 'PROD-JACKET-003' },
+          name: { type: 'string', example: 'Áo Khoác Gió Chống Nước' },
           description: { type: 'string' },
-          price: { type: 'number', example: 250000 },
+          price: { type: 'number', example: 450000 },
           stock: { type: 'integer', example: 50 },
           weight: { type: 'integer', example: 500, description: 'Grams for GHN shipping calculation' },
           shopeeItemMapping: { $ref: '#/components/schemas/ShopeeMapping' },

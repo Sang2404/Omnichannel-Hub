@@ -4,6 +4,7 @@
   "description": "Backend for Omnichannel Social Commerce Hub",
   "main": "dist/server.js",
   "scripts": {
+    "dev:all": "node scripts/start-all.js",
     "build": "tsc",
     "start": "node dist/server.js",
     "dev": "nodemon",

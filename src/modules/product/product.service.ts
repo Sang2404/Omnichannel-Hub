@@ -197,4 +197,30 @@ export class ProductService {
 
     return { id, message: 'Product deleted successfully' };
   }
+
+  /**
+   * Retrieves stock audit trail / log history for a specific product.
+   */
+  async getStockLogs(productId: string) {
+    const product = await prisma.product.findUnique({
+      where: { id: productId },
+    });
+
+    if (!product) {
+      throw ApiError.notFound('Product not found');
+    }
+
+    const logs = await prisma.stockAuditLog.findMany({
+      where: { productId },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      include: {
+        order: {
+          select: { orderCode: true, status: true, paymentMethod: true },
+        },
+      },
+    });
+
+    return logs;
+  }
 }

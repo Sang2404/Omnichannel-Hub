@@ -5,6 +5,11 @@ import { errorMiddleware } from './shared/middlewares/error.middleware';
 import { setupSwagger } from './config/swagger';
 import { securityHeaders } from './shared/middlewares/security.middleware';
 
+// Global BigInt serialization support for JSON responses (prevents "Do not know how to serialize a BigInt")
+(BigInt.prototype as any).toJSON = function () {
+  return this.toString();
+};
+
 const app: Express = express();
 
 // Security Headers (OWASP compliant)

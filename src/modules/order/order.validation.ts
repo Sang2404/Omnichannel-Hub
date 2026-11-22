@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { OrderChannel } from '@prisma/client';
+import { OrderChannel, PaymentMethod } from '@prisma/client';
 
 export const createOrderItemSchema = z.object({
   productId: z.string().min(1, 'Product ID is required'),
@@ -11,16 +11,19 @@ export const createOrderSchema = z.object({
   customerId: z.string().min(1, 'Customer ID is required'),
   items: z.array(createOrderItemSchema).min(1, 'Order must contain at least 1 item'),
   shippingFee: z.number().nonnegative().optional(),
-  returnUrl: z.string().url().optional().default('http://localhost:3000/payment-success'),
-  cancelUrl: z.string().url().optional().default('http://localhost:3000/payment-cancel'),
+  paymentMethod: z.nativeEnum(PaymentMethod).optional().default(PaymentMethod.COD),
+  codAmount: z.number().nonnegative().optional(),
+  returnUrl: z.string().url().optional(),
+  cancelUrl: z.string().url().optional(),
 });
 
 export const queryOrderSchema = z.object({
   page: z.string().optional().transform((val) => (val ? parseInt(val, 10) : 1)),
-  limit: z.string().optional().transform((val) => (val ? parseInt(val, 10) : 10)),
+  limit: z.string().optional().transform((val) => (val ? parseInt(val, 10) : 100)),
   status: z.string().optional(),
+  paymentMethod: z.string().optional(),
 });
 
 export const updateOrderStatusSchema = z.object({
-  status: z.enum(['PENDING_PAYMENT', 'PAID', 'PROCESSING', 'SHIPPED', 'COMPLETED', 'CANCELLED']),
+  status: z.enum(['PENDING_PAYMENT', 'PAID', 'PROCESSING', 'PACKED', 'SHIPPED', 'COMPLETED', 'CANCELLED']),
 });

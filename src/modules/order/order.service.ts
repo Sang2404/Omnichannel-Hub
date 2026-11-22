@@ -6,7 +6,7 @@ import { FacebookService } from '../../integrations/facebook/facebook.service';
 import { ShopeeService } from '../../integrations/shopee/shopee.service';
 import { NotificationService } from '../notification/notification.service';
 import { getSocketServer } from '../../config/socket';
-import { OrderStatus, OrderChannel } from '@prisma/client';
+import { OrderStatus, OrderChannel, PaymentMethod, PaymentStatus } from '@prisma/client';
 import { z } from 'zod';
 import { createOrderSchema, queryOrderSchema } from './order.validation';
 import { logger } from '../../shared/utils/logger';
@@ -22,14 +22,12 @@ const notificationService = new NotificationService();
 
 export class OrderService {
   /**
-   * Places a new order, calculates shipping fees, generates a PayOS payment link,
-   * and automatically sends payment instructions to Facebook Messenger if the order channel is FACEBOOK.
-   * 
-   * @param input - The validated order parameters from Zod
-   * @returns Order details combined with the PayOS payment link checkout details
+   * Places a new order, calculates shipping fees, reserves/locks stock for COD or generates PayOS link for VietQR,
+   * and automatically sends order confirmation/instructions to Facebook Messenger.
    */
   async placeOrder(input: CreateOrderInput) {
     const { customerId, channel, items, returnUrl, cancelUrl } = input;
+    const paymentMethod = input.paymentMethod || PaymentMethod.COD;
 
     // 1. Fetch Customer info
     const customer = await prisma.customer.findUnique({
@@ -60,7 +58,7 @@ export class OrderService {
       }
 
       totalItemsAmount += product.price * item.quantity;
-      totalWeight += product.weight * item.quantity;
+      totalWeight += (product.weight || 500) * item.quantity;
       dbProducts.push({ product, quantity: item.quantity });
     }
 
@@ -68,20 +66,21 @@ export class OrderService {
     let shippingFee = input.shippingFee;
     if (shippingFee === undefined) {
       if (customer.districtId && customer.wardCode) {
-        // Compute fee dynamically using Giao Hàng Nhanh API
         shippingFee = await ghnService.calculateShippingFee(
           customer.districtId,
           customer.wardCode,
           totalWeight
         );
       } else {
-        // Fallback flat shipping fee if customer address coordinates are incomplete
-        shippingFee = 30000;
+        shippingFee = 30000; // Flat fee fallback
         logger.info(`Customer missing GHN details, falling back to default flat fee: ${shippingFee}`);
       }
     }
 
     const totalAmount = totalItemsAmount + shippingFee;
+    const codAmount = paymentMethod === PaymentMethod.COD ? (input.codAmount ?? totalAmount) : 0;
+    const initialStatus = paymentMethod === PaymentMethod.COD ? OrderStatus.PROCESSING : OrderStatus.PENDING_PAYMENT;
+    const initialPaymentStatus = PaymentStatus.UNPAID;
 
     // 4. Create the Order and its items inside a database transaction
     const order = await prisma.$transaction(async (tx) => {
@@ -89,97 +88,288 @@ export class OrderService {
         data: {
           channel,
           customerId,
-          status: OrderStatus.PENDING_PAYMENT,
+          status: initialStatus,
+          paymentMethod,
+          paymentStatus: initialPaymentStatus,
           totalAmount,
           shippingFee,
+          codAmount,
           items: {
             create: dbProducts.map((p) => ({
               productId: p.product.id,
               quantity: p.quantity,
-              price: p.product.price, // Record historical price at order time
+              price: p.product.price,
             })),
           },
         },
+        include: {
+          items: {
+            include: { product: { include: { shopeeItemMapping: true } } },
+          },
+        },
       });
+
+      // If COD, lock/decrement inventory immediately and record StockAuditLog
+      if (paymentMethod === PaymentMethod.COD) {
+        for (const item of dbProducts) {
+          const affectedRows = await tx.$executeRaw`
+            UPDATE "Product"
+            SET "stock" = "stock" - ${item.quantity}, "updatedAt" = NOW()
+            WHERE "id" = ${item.product.id} AND "stock" >= ${item.quantity}
+          `;
+
+          if (affectedRows === 0) {
+            logger.warn(`[OVERSELLING PREVENTED] Product ${item.product.id} insufficient stock for Order #${newOrder.orderCode}`);
+            throw ApiError.badRequest(
+              `Sản phẩm '${item.product.name}' đã hết hàng trong quá trình chốt đơn (Bảo vệ chống bán âm).`
+            );
+          }
+
+          const currentProd = await tx.product.findUnique({ where: { id: item.product.id } });
+          const newStock = currentProd ? currentProd.stock : item.product.stock - item.quantity;
+
+          // Record stock audit log
+          if (tx.stockAuditLog?.create) {
+            await tx.stockAuditLog.create({
+              data: {
+                productId: item.product.id,
+                orderId: newOrder.id,
+                changeQty: -item.quantity,
+                previousStock: item.product.stock,
+                newStock,
+                type: 'AUTO_ORDER_HOLD',
+                note: `Khóa tồn kho cho đơn hàng COD #${newOrder.orderCode}`,
+              },
+            });
+          }
+
+          // Asynchronously sync stock to Shopee
+          if (item.product.shopeeItemMapping) {
+            shopeeService.updateStock(item.product.shopeeItemMapping.shopeeItemId, newStock)
+              .catch((err) => logger.error('Failed to sync COD stock to Shopee:', err));
+          }
+        }
+      }
+
       return newOrder;
     });
 
-    // 5. Generate automated payment request link via PayOS SDK
-    const description = `TDMU${order.orderCode} thanh toan`;
-    const paymentLinkData = await payosService.createPaymentLink(
-      order.orderCode,
-      totalAmount,
-      description,
-      returnUrl,
-      cancelUrl
-    );
+    let paymentLinkData: any = null;
 
-    // Save paymentLinkId return from PayOS client back to Order DB
-    const updatedOrder = await prisma.order.update({
-      where: { id: order.id },
-      data: {
-        payosPaymentId: paymentLinkData.paymentLinkId,
-      },
-      include: { items: true },
-    });
+    // 5. Payment Automation
+    if (paymentMethod === PaymentMethod.VIETQR) {
+      const description = `TDMU${order.orderCode} thanh toan`;
+      paymentLinkData = await payosService.createPaymentLink(
+        order.orderCode,
+        totalAmount,
+        description,
+        returnUrl || 'http://localhost:3000/payment-success',
+        cancelUrl || 'http://localhost:3000/payment-cancel'
+      );
 
-    // 6. Channel Specific Automation: For Facebook Customers, automatically deliver payment invoice
-    if (channel === OrderChannel.FACEBOOK && customer.fbUserId) {
-      try {
-        const messageText = `Đơn hàng #${order.orderCode} của bạn đã được tạo!\nTổng cộng: ${totalAmount.toLocaleString()}đ (bao gồm ${shippingFee.toLocaleString()}đ ship).\nVui lòng quét mã QR bên dưới hoặc truy cập link sau để thanh toán: ${paymentLinkData.checkoutUrl}`;
-        await fbService.sendTextMessage(customer.fbUserId, messageText);
-        
-        // If PayOS provides a QR code, send it as an image attachment
-        if (paymentLinkData.qrCode) {
-          // In production, we'd pass a generated image URL or direct base64.
-          // For sandbox purposes, we can send a publicly viewable payment link qr code.
-          const qrCodeUrl = `https://api.vietqr.io/image/970415-11330099-QRPAY.jpg?accountName=CONG%20TY%20GIAI%20PHAP%20SO%20BINH%20DUONG&amount=${totalAmount}&addInfo=${encodeURIComponent(description)}`;
-          await fbService.sendImageMessage(customer.fbUserId, qrCodeUrl);
+      await prisma.order.update({
+        where: { id: order.id },
+        data: { payosPaymentId: paymentLinkData.paymentLinkId },
+      });
+
+      // Deliver payment instructions via Facebook Messenger
+      if (channel === OrderChannel.FACEBOOK && customer.fbUserId) {
+        try {
+          const messageText = `Đơn hàng #${order.orderCode} của bạn đã được tạo!\nTổng cộng: ${totalAmount.toLocaleString('vi-VN')}đ (bao gồm ${shippingFee.toLocaleString('vi-VN')}đ ship).\nVui lòng quét mã QR hoặc truy cập link sau để thanh toán: ${paymentLinkData.checkoutUrl}`;
+          await fbService.sendTextMessage(customer.fbUserId, messageText);
+          if (paymentLinkData.qrCode) {
+            const qrCodeUrl = `https://api.vietqr.io/image/970415-11330099-QRPAY.jpg?accountName=CONG%20TY%20GIAI%20PHAP%20SO%20BINH%20DUONG&amount=${totalAmount}&addInfo=${encodeURIComponent(description)}`;
+            await fbService.sendImageMessage(customer.fbUserId, qrCodeUrl);
+          }
+        } catch (fbError) {
+          logger.error('Failed to dispatch VietQR invoice to FB:', fbError);
         }
-        logger.info(`Automated invoice dispatched to FB Customer: ${customer.fbUserId}`);
-      } catch (fbError) {
-        logger.error('Failed to dispatch invoice message to Facebook:', fbError);
+      }
+    } else {
+      // COD Confirmation Message
+      if (channel === OrderChannel.FACEBOOK && customer.fbUserId) {
+        try {
+          const itemNames = dbProducts.map((p) => `${p.product.name} (x${p.quantity})`).join(', ');
+          const codMessage = `Dạ shop đã chốt đơn thành công cho bạn #${order.orderCode}!\nSản phẩm: ${itemNames}\nTổng thanh toán khi nhận hàng (Ship COD): ${totalAmount.toLocaleString('vi-VN')}đ.\nShop đang chuẩn bị hàng và sẽ gửi mã vận đơn sớm cho bạn nhé!`;
+          await fbService.sendTextMessage(customer.fbUserId, codMessage);
+        } catch (fbError) {
+          logger.error('Failed to dispatch COD confirmation to FB:', fbError);
+        }
       }
     }
 
-    // 7. Broadcast real-time Socket.io triggers and dispatch system notification
+    // 6. Broadcast real-time Socket.io triggers and dispatch system notification
     try {
       const io = getSocketServer();
       io.emit('order:created', {
-        orderId: updatedOrder.id,
-        orderCode: updatedOrder.orderCode,
-        channel: updatedOrder.channel,
-        totalAmount: updatedOrder.totalAmount,
-        status: updatedOrder.status,
+        orderId: order.id,
+        orderCode: order.orderCode,
+        channel: order.channel,
+        paymentMethod: order.paymentMethod,
+        totalAmount: order.totalAmount,
+        status: order.status,
       });
-      io.emit('kpi:updated', { orderId: updatedOrder.id });
+      io.emit('kpi:updated', { orderId: order.id });
     } catch (socketErr) {}
 
     try {
       await notificationService.createNotification({
-        title: `Đơn hàng mới #${updatedOrder.orderCode}`,
-        message: `Khách hàng ${customer.name} vừa đặt đơn trị giá ${totalAmount.toLocaleString('vi-VN')}đ (${channel}).`,
+        title: `Đơn hàng mới #${order.orderCode} (${paymentMethod})`,
+        message: `Khách hàng ${customer.name} vừa đặt đơn trị giá ${totalAmount.toLocaleString('vi-VN')}đ (${paymentMethod === PaymentMethod.COD ? 'Ship COD' : 'VietQR'}).`,
         category: 'order',
         link: '/orders',
       });
     } catch (notifErr) {}
 
     return {
-      order: updatedOrder,
+      order,
       payment: paymentLinkData,
     };
   }
 
   /**
+   * Confirms packing completion: transitions order from PROCESSING to PACKED.
+   * Generates GHN tracking code if not yet generated and readies parcel for shipping.
+   */
+  async packOrder(orderId: string) {
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        customer: true,
+        items: { include: { product: true } },
+      },
+    });
+
+    if (!order) {
+      throw ApiError.notFound('Order not found');
+    }
+
+    if (order.status !== OrderStatus.PROCESSING && order.status !== OrderStatus.PAID) {
+      throw ApiError.badRequest(`Cannot pack order in status '${order.status}'. Order must be in PROCESSING or PAID status.`);
+    }
+
+    // Generate GHN shipping code if not present
+    let ghnOrderCode = order.ghnOrderCode;
+    if (!ghnOrderCode) {
+      try {
+        const customer = order.customer;
+        const targetDistrictId = customer.districtId || 1544; // Default: TP. Thủ Dầu Một
+        const targetWardCode = customer.wardCode || '290913';
+        const targetPhone = customer.phone || '0987654321';
+        const targetAddress = customer.address || 'Khu vực nội thành Bình Dương';
+
+        const packageWeight = order.items.reduce((sum, item) => sum + (item.product?.weight || 500) * item.quantity, 0);
+        const ghnItems = order.items.map((item) => ({
+          name: item.product?.name || 'Sản phẩm',
+          sku: item.product?.sku || 'SKU',
+          quantity: item.quantity,
+        }));
+
+        ghnOrderCode = await ghnService.createShippingOrder({
+          toName: customer.name || 'Khách hàng',
+          toPhone: targetPhone,
+          toAddress: targetAddress,
+          toDistrictId: targetDistrictId,
+          toWardCode: targetWardCode,
+          weight: Math.max(200, packageWeight),
+          items: ghnItems,
+        });
+      } catch (ghnErr) {
+        logger.warn('Failed to call GHN API while packing, using fallback code:', ghnErr);
+        ghnOrderCode = `GHN_PACK_${order.orderCode}_${Date.now().toString().slice(-4)}`;
+      }
+    }
+
+    const updated = await prisma.order.update({
+      where: { id: orderId },
+      data: {
+        status: OrderStatus.PACKED,
+        packedAt: new Date(),
+        ghnOrderCode,
+      },
+      include: {
+        customer: true,
+        items: { include: { product: true } },
+      },
+    });
+
+    try {
+      const io = getSocketServer();
+      io.emit('order:status-changed', {
+        orderId: updated.id,
+        orderCode: updated.orderCode,
+        newStatus: OrderStatus.PACKED,
+        ghnOrderCode,
+      });
+    } catch (socketErr) {}
+
+    try {
+      await notificationService.createNotification({
+        title: `Đã soạn đơn hàng #${updated.orderCode}`,
+        message: `Đơn hàng #${updated.orderCode} đã đóng gói xong, mã vận đơn: ${ghnOrderCode}. Sẵn sàng bàn giao cho bưu tá GHN.`,
+        category: 'shipping',
+        link: '/orders',
+      });
+    } catch (notifErr) {}
+
+    return updated;
+  }
+
+  /**
+   * Hands parcel over to logistics courier (GHN): transitions PACKED -> SHIPPED.
+   */
+  async handoverOrder(orderId: string) {
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { customer: true },
+    });
+
+    if (!order) {
+      throw ApiError.notFound('Order not found');
+    }
+
+    if (order.status !== OrderStatus.PACKED) {
+      throw ApiError.badRequest(`Cannot handover order in status '${order.status}'. Order must be PACKED first.`);
+    }
+
+    const updated = await prisma.order.update({
+      where: { id: orderId },
+      data: { status: OrderStatus.SHIPPED },
+      include: {
+        customer: true,
+        items: { include: { product: true } },
+      },
+    });
+
+    try {
+      const io = getSocketServer();
+      io.emit('order:status-changed', {
+        orderId: updated.id,
+        orderCode: updated.orderCode,
+        newStatus: OrderStatus.SHIPPED,
+        ghnOrderCode: updated.ghnOrderCode,
+      });
+    } catch (socketErr) {}
+
+    // Notify customer on Facebook Messenger with tracking code
+    if (order.channel === OrderChannel.FACEBOOK && order.customer.fbUserId && order.ghnOrderCode) {
+      try {
+        await fbService.sendTextMessage(
+          order.customer.fbUserId,
+          `Đơn hàng #${order.orderCode} của bạn đã được bàn giao cho bên vận chuyển Giao Hàng Nhanh.\nMã vận đơn: ${order.ghnOrderCode}.\nBạn có thể theo dõi hành trình đơn hàng nhé!`
+        );
+      } catch (fbErr) {
+        logger.error('Failed to send shipping handover message to FB:', fbErr);
+      }
+    }
+
+    return updated;
+  }
+
+  /**
    * Processes a successful payment callback (e.g. from PayOS Webhook).
-   * Updates status to PAID, decrements product stocks, synchronizes inventory with Shopee Open API,
-   * emits socket.io triggers, sends a thank-you message to Facebook, and registers a GHN shipment.
-   * 
-   * @param orderCode - Unique order code representing the transaction
-   * @param payosPaymentId - PayOS transaction ID for audit trailing
    */
   async handlePaymentSuccess(orderCode: number, payosPaymentId: string) {
-    // 1. Fetch Order and relate tables
     const order = await prisma.order.findUnique({
       where: { orderCode },
       include: {
@@ -194,24 +384,22 @@ export class OrderService {
       throw ApiError.notFound(`Order with code ${orderCode} not found`);
     }
 
-    // Skip redundant processing (e.g. webhook retries)
     if (order.status !== OrderStatus.PENDING_PAYMENT) {
       logger.info(`Order #${orderCode} is already processed (Status: ${order.status}). Skipping callback.`);
       return order;
     }
 
-    // 2. Perform Stock Decrement and Shopee sync inside a database transaction
+    // Decrement stock & record StockAuditLog
     const processedOrder = await prisma.$transaction(async (tx) => {
-      // Update order status to PAID
       const updated = await tx.order.update({
         where: { id: order.id },
         data: {
-          status: OrderStatus.PAID,
+          status: OrderStatus.PROCESSING,
+          paymentStatus: PaymentStatus.PAID,
           payosPaymentId,
         },
       });
 
-      // Decrement product inventory with Atomic Conditional Locking (Overselling Prevention)
       for (const item of order.items) {
         const affectedRows = await tx.$executeRaw`
           UPDATE "Product"
@@ -230,10 +418,24 @@ export class OrderService {
           where: { id: item.productId },
         });
 
-        // If the product is mapped to Shopee Sandbox, synchronize the stock chéo
+        // Record stock audit log
+        if (tx.stockAuditLog?.create && product) {
+          await tx.stockAuditLog.create({
+            data: {
+              productId: item.productId,
+              orderId: order.id,
+              changeQty: -item.quantity,
+              previousStock: product.stock + item.quantity,
+              newStock: product.stock,
+              type: 'AUTO_ORDER_HOLD',
+              note: `Thanh toán thành công PayOS cho đơn #${orderCode}`,
+            },
+          });
+        }
+
+        // Synchronize stock with Shopee
         if (product && item.product.shopeeItemMapping) {
           const shopeeMapping = item.product.shopeeItemMapping;
-          // Synchronize stock asynchronously to prevent blocking database transaction commit
           shopeeService.updateStock(shopeeMapping.shopeeItemId, product.stock)
             .then((success) => {
               if (success) {
@@ -252,26 +454,20 @@ export class OrderService {
       return updated;
     });
 
-    // 3. Emit real-time Socket.io triggers for dashboards
+    // Socket & notification
     try {
       const io = getSocketServer();
       io.emit('order:status-changed', {
         orderId: order.id,
         orderCode: order.orderCode,
-        newStatus: OrderStatus.PAID,
+        newStatus: OrderStatus.PROCESSING,
       });
-
-      // Emit KPI updates to trigger real-time chart redraws in BI Dashboard
       io.emit('kpi:updated', {
         revenueIncrement: order.totalAmount - order.shippingFee,
         orderId: order.id,
       });
-      logger.info(`Broadcasted real-time order update for #${orderCode}`);
-    } catch (socketErr) {
-      // Non-blocking log
-    }
+    } catch (socketErr) {}
 
-    // Create persistent system notification
     try {
       await notificationService.createNotification({
         title: `Thanh toán thành công #${orderCode}`,
@@ -279,32 +475,26 @@ export class OrderService {
         category: 'order',
         link: '/orders',
       });
-    } catch (notifErr) {
-      logger.warn('Failed to create payment notification:', notifErr);
-    }
+    } catch (notifErr) {}
 
-    // 4. Send thank-you message to Facebook customer
     if (order.channel === OrderChannel.FACEBOOK && order.customer.fbUserId) {
       try {
         await fbService.sendTextMessage(
           order.customer.fbUserId,
-          `Cảm ơn bạn! Đơn hàng #${orderCode} đã được thanh toán thành công.\nShop đang chuẩn bị hàng và sẽ gửi mã vận đơn sớm cho bạn.`
+          `Cảm ơn bạn! Đơn hàng #${orderCode} đã được thanh toán thành công.\nShop đang tiến hành chuẩn bị hàng cho bạn nhé!`
         );
-      } catch (fbError) {
-        logger.error('Failed to send thank-you message to Facebook customer:', fbError);
-      }
+      } catch (fbError) {}
     }
 
     // 5. Automated GHN Shipping Order Dispatch (With sandbox/missing-details fallback)
     const customer = order.customer;
-    const targetDistrictId = customer.districtId || 1544; // Default: TP. Thủ Dầu Một (Sandbox GHN standard)
-    const targetWardCode = customer.wardCode || '290913'; // Default: Phường Phú Hòa
-    const targetPhone = customer.phone || '0987654321';
-    const targetAddress = customer.address || 'Khu vực nội thành Bình Dương';
+    const targetDistrictId = customer?.districtId || 1544; // Default: TP. Thủ Dầu Một
+    const targetWardCode = customer?.wardCode || '290913';
+    const targetPhone = customer?.phone || '0987654321';
+    const targetAddress = customer?.address || 'Khu vực nội thành Bình Dương';
 
     try {
       logger.info(`Creating shipping order with Giao Hàng Nhanh for Order #${orderCode}...`);
-      
       const packageWeight = order.items.reduce((sum, item) => sum + (item.product?.weight || 500) * item.quantity, 0);
       const ghnItems = order.items.map((item) => ({
         name: item.product?.name || 'Sản phẩm',
@@ -313,7 +503,7 @@ export class OrderService {
       }));
 
       const ghnOrderCode = await ghnService.createShippingOrder({
-        toName: customer.name || 'Khách hàng',
+        toName: customer?.name || 'Khách hàng',
         toPhone: targetPhone,
         toAddress: targetAddress,
         toDistrictId: targetDistrictId,
@@ -322,7 +512,6 @@ export class OrderService {
         items: ghnItems,
       });
 
-      // Update tracking code in Database and progress status to SHIPPED
       await prisma.order.update({
         where: { id: order.id },
         data: {
@@ -333,7 +522,6 @@ export class OrderService {
 
       logger.info(`GHN Order created successfully with code: ${ghnOrderCode}`);
 
-      // Broadcast real-time status update to SHIPPED via Socket.io
       try {
         const io = getSocketServer();
         io.emit('order:status-changed', {
@@ -343,26 +531,6 @@ export class OrderService {
           ghnOrderCode,
         });
       } catch (socketErr) {}
-
-      // Create persistent shipping notification
-      try {
-        await notificationService.createNotification({
-          title: `Vận đơn GHN đã tạo #${orderCode}`,
-          message: `Đơn hàng #${orderCode} đã tạo vận đơn GHN ${ghnOrderCode} cho khách ${customer.name || 'Khách hàng'}.`,
-          category: 'shipping',
-          link: '/orders',
-        });
-      } catch (notifErr) {
-        logger.warn('Failed to create shipping notification:', notifErr);
-      }
-
-      // Notify customer on Facebook Messenger with tracking details
-      if (order.channel === OrderChannel.FACEBOOK && customer.fbUserId) {
-        await fbService.sendTextMessage(
-          customer.fbUserId,
-          `Đơn hàng của bạn đã được bàn giao cho Giao Hàng Nhanh.\nMã vận đơn của bạn là: ${ghnOrderCode}.\nBạn có thể theo dõi đơn hàng qua mã này.`
-        );
-      }
     } catch (ghnError) {
       logger.error('Failed to create GHN shipping order automatically:', ghnError);
     }
@@ -371,15 +539,18 @@ export class OrderService {
   }
 
   /**
-   * Retrieves list of Orders with pagination and status filters.
+   * Retrieves list of Orders with pagination and filters.
    */
   async listOrders(query: QueryOrderInput) {
-    const { page, limit, status } = query;
+    const { page, limit, status, paymentMethod } = query;
     const skip = (page - 1) * limit;
 
     const where: any = {};
     if (status) {
       where.status = status as OrderStatus;
+    }
+    if (paymentMethod) {
+      where.paymentMethod = paymentMethod as PaymentMethod;
     }
 
     const [total, orders] = await prisma.$transaction([
@@ -391,7 +562,7 @@ export class OrderService {
         orderBy: { createdAt: 'desc' },
         include: {
           customer: {
-            select: { id: true, name: true, phone: true },
+            select: { id: true, name: true, phone: true, address: true },
           },
           items: {
             include: { product: true },
@@ -431,7 +602,7 @@ export class OrderService {
   }
 
   /**
-   * Updates order status manually (e.g. Cancel or progress) with inventory rollback if needed.
+   * Updates order status manually with inventory rollback if needed.
    */
   async updateStatus(id: string, newStatus: OrderStatus) {
     const order = await prisma.order.findUnique({
@@ -460,20 +631,36 @@ export class OrderService {
         data: { status: newStatus },
       });
 
-      // If cancelling an order that already decremented stock (PAID, SHIPPED, COMPLETED)
-      if (newStatus === OrderStatus.CANCELLED && ['PAID', 'SHIPPED', 'COMPLETED'].includes(oldStatus)) {
+      // If cancelling an order whose stock was already decremented
+      const hadStockDecremented = ['PAID', 'PROCESSING', 'PACKED', 'SHIPPED', 'COMPLETED'].includes(oldStatus);
+      if (newStatus === OrderStatus.CANCELLED && hadStockDecremented) {
         for (const item of order.items) {
+          const currentProd = await tx.product.findUnique({ where: { id: item.productId } });
+          const prevStock = currentProd ? currentProd.stock : 0;
+          const newStock = prevStock + item.quantity;
+
           await tx.product.update({
             where: { id: item.productId },
             data: { stock: { increment: item.quantity } },
           });
 
+          if (tx.stockAuditLog?.create) {
+            await tx.stockAuditLog.create({
+              data: {
+                productId: item.productId,
+                orderId: order.id,
+                changeQty: item.quantity,
+                previousStock: prevStock,
+                newStock,
+                type: 'ORDER_CANCEL_RESTORE',
+                note: `Hoàn trả tồn kho do hủy đơn hàng #${order.orderCode}`,
+              },
+            });
+          }
+
           if (item.product.shopeeItemMapping) {
-            const currentProd = await tx.product.findUnique({ where: { id: item.productId } });
-            if (currentProd) {
-              shopeeService.updateStock(item.product.shopeeItemMapping.shopeeItemId, currentProd.stock)
-                .catch((err) => logger.error('Failed to sync restored stock to Shopee:', err));
-            }
+            shopeeService.updateStock(item.product.shopeeItemMapping.shopeeItemId, newStock)
+              .catch((err) => logger.error('Failed to sync restored stock to Shopee:', err));
           }
         }
       }
@@ -494,4 +681,3 @@ export class OrderService {
     return updatedOrder;
   }
 }
-

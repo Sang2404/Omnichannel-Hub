@@ -65,4 +65,51 @@ export class ChatController {
       next(error);
     }
   }
+
+  async getAutoOrderSetting(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const enabled = await chatService.getAutoOrderSetting();
+      successResponse({
+        res,
+        message: 'Auto order closing setting retrieved',
+        data: { autoOrderClosing: enabled },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async updateAutoOrderSetting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { enabled } = req.body;
+      const updated = await chatService.setAutoOrderSetting(Boolean(enabled));
+      successResponse({
+        res,
+        message: `Auto order closing setting updated to ${updated ? 'ENABLED' : 'DISABLED'}`,
+        data: { autoOrderClosing: updated },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async simulateMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { name, phone, text } = req.body;
+      if (!text || typeof text !== 'string') {
+        res.status(400).json({ success: false, message: 'Message text is required' });
+        return;
+      }
+
+      const result = await chatService.simulateCustomerMessage({ name, phone, text });
+      successResponse({
+        res,
+        statusCode: 201,
+        message: 'Simulator message processed successfully',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }

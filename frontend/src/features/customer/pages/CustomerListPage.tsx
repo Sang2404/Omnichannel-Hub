@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Search, UserCheck, ExternalLink, RefreshCw, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Search, UserCheck, ExternalLink, RefreshCw, X, Download } from 'lucide-react';
 import { axiosClient } from '../../../core/api/axiosClient';
+import { exportToCSV } from '../../../shared/utils/csvExport';
 
 interface Customer {
   id: string;
@@ -55,10 +57,11 @@ export const CustomerListPage: React.FC = () => {
   }, []);
 
   const filteredCustomers = customers.filter((c) => {
+    const q = search.toLowerCase();
     const matchesSearch =
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.phone.includes(search) ||
-      (c.email && c.email.toLowerCase().includes(search.toLowerCase()));
+      (c.name || '').toLowerCase().includes(q) ||
+      Boolean(c.phone && c.phone.includes(search)) ||
+      Boolean(c.email && c.email.toLowerCase().includes(q));
 
     const matchesSegment =
       selectedSegment === 'ALL' || c.rfm?.segment === selectedSegment;
@@ -69,6 +72,53 @@ export const CustomerListPage: React.FC = () => {
   const vipCount = customers.filter((c) => c.rfm?.segment === 'VIP').length;
   const orderedCount = customers.filter((c) => c.rfm?.segment === 'ORDERED').length;
   const warningCount = customers.filter((c) => c.rfm?.segment === 'WARNING').length;
+
+  const handleExportCustomersCSV = () => {
+    if (filteredCustomers.length === 0) {
+      alert('Không có dữ liệu khách hàng để xuất.');
+      return;
+    }
+
+    const headers = [
+      'STT',
+      'Mã Khách Hàng',
+      'Tên Khách Hàng',
+      'Số Điện Thoại',
+      'Email',
+      'Địa Chỉ Nhận Hàng',
+      'Phân Hạng Khách Hàng',
+      'Tổng Số Đơn Đã Đặt',
+      'Tổng Doanh Số Đóng Góp (VNĐ)',
+      'Ngày Tạo Hồ Sơ',
+    ];
+
+    const rows = filteredCustomers.map((c, idx) => {
+      const tag =
+        c.customTag ||
+        c.rfm?.segmentLabel ||
+        (c.rfm?.segment === 'VIP' ? 'Khách VIP' : 'Khách Thường');
+      const orderCount = c._count?.orders || c.orders?.length || (c.rfm?.frequency ?? 0);
+      const totalSpent = c.rfm?.monetary ?? 0;
+      return [
+        idx + 1,
+        c.id.slice(0, 8),
+        c.name,
+        c.phone || '',
+        c.email || '',
+        c.address || '',
+        tag,
+        orderCount,
+        totalSpent,
+        new Date(c.createdAt).toLocaleDateString('vi-VN'),
+      ];
+    });
+
+    exportToCSV({
+      filename: `Danh_Sach_Khach_Hang_${new Date().toISOString().slice(0, 10)}`,
+      headers,
+      rows,
+    });
+  };
 
   return (
     <div className="space-y-6">
@@ -85,14 +135,24 @@ export const CustomerListPage: React.FC = () => {
           </h1>
         </div>
 
-        <button
-          onClick={fetchCustomers}
-          disabled={loading}
-          className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-2.5 text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors disabled:opacity-50"
-          title="Làm mới dữ liệu"
-        >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleExportCustomersCSV}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors shadow-xs"
+            title="Xuất danh sách khách hàng ra CSV (Excel)"
+          >
+            <Download className="h-4 w-4" />
+            <span>Xuất CSV</span>
+          </button>
+          <button
+            onClick={fetchCustomers}
+            disabled={loading}
+            className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-2.5 text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors disabled:opacity-50"
+            title="Làm mới dữ liệu"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
       </div>
 
       {/* ────────────────── UNIFIED METRICS STRIP (OPERATE MODE) ────────────────── */}
@@ -277,8 +337,12 @@ export const CustomerListPage: React.FC = () => {
 
                           let colorClass = 'bg-blue-50 text-blue-700 border-blue-200';
                           if (seg === 'VIP') colorClass = 'bg-purple-50 text-purple-700 border-purple-200';
-                          else if (seg === 'WARNING') colorClass = 'bg-rose-50 text-rose-700 border-rose-200';
+                          else if (seg === 'LOYAL') colorClass = 'bg-indigo-50 text-indigo-700 border-indigo-200';
                           else if (seg === 'ORDERED') colorClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                          else if (seg === 'WARNING') colorClass = 'bg-rose-50 text-rose-700 border-rose-200';
+                          else if (seg === 'CONSULTING') colorClass = 'bg-amber-50 text-amber-700 border-amber-200';
+                          else if (seg === 'POTENTIAL') colorClass = 'bg-cyan-50 text-cyan-700 border-cyan-200';
+                          else if (seg === 'AT_RISK') colorClass = 'bg-orange-50 text-orange-700 border-orange-200';
                           else if (seg === 'NEW') colorClass = 'bg-blue-50 text-blue-700 border-blue-200';
 
                           return (
@@ -312,9 +376,9 @@ export const CustomerListPage: React.FC = () => {
       </div>
 
       {/* Customer Detail & Orders Modal */}
-      {selectedCustomer && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200 space-y-4">
+      {selectedCustomer && createPortal(
+        <div className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 relative z-10">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3.5">
                 <div className="h-12 w-12 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-base">
@@ -364,12 +428,13 @@ export const CustomerListPage: React.FC = () => {
 
             <button
               onClick={() => setSelectedCustomer(null)}
-              className="w-full py-3 bg-slate-900 text-white font-bold rounded-xl text-sm hover:bg-slate-800 transition-colors"
+              className="w-full py-3 bg-slate-900 text-white font-bold rounded-xl text-sm hover:bg-slate-800 transition-colors cursor-pointer"
             >
               Đóng
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

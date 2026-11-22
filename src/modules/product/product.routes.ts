@@ -18,6 +18,9 @@ router.get('/', validateRequest(queryProductSchema, 'query'), controller.list);
 // Get product details - Staff and Admin can view
 router.get('/:id', controller.getById);
 
+// Get product stock audit logs - Staff and Admin can view
+router.get('/:id/stock-logs', controller.getStockLogs);
+
 // Create product - Shop Owner only
 router.post(
   '/',

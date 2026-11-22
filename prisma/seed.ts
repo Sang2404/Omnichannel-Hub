@@ -120,26 +120,39 @@ async function main() {
   // 5. Create Customers
   const customer1 = await prisma.customer.create({
     data: {
-      name: 'Nguyễn Văn A',
-      phone: '0987654321',
-      address: '123 Đường 30/4, Phú Hòa, Thủ Dầu Một',
-      districtId: 1544, // Mã Thủ Dầu Một trong GHN Sandbox
-      wardCode: '290913', // Mã phường Phú Hòa
+      name: 'Trần Đại Nghĩa',
+      phone: '0988776655',
+      address: '123 Lê Duẩn, Hoàn Kiếm, Hà Nội',
+      districtId: 1482,
+      wardCode: '1A0107',
       fbUserId: 'fb_user_123',
+      customTag: 'VIP',
     },
   });
 
   const customer2 = await prisma.customer.create({
     data: {
-      name: 'Trần Thị B',
-      phone: '0912345678',
-      address: '456 Cách Mạng Tháng 8, Hiệp Thành, Thủ Dầu Một',
-      districtId: 1544,
-      wardCode: '290912',
+      name: 'Nguyễn Thanh Liêm',
+      phone: '0977112233',
+      address: '55 Nguyễn Huệ, P. Bến Nghé, Quận 1, TP. HCM',
+      districtId: 1442,
+      wardCode: '20106',
+      customTag: 'LOYAL',
     },
   });
 
-  console.log('Created customers');
+  const customer3 = await prisma.customer.create({
+    data: {
+      name: 'Huỳnh Văn Khá',
+      phone: '0933888999',
+      address: '99 Đại lộ Bình Dương, P. Phú Hòa, TP. Thủ Dầu Một',
+      districtId: 1544,
+      wardCode: '290913',
+      customTag: 'ORDERED',
+    },
+  });
+
+  console.log('Created customers: Trần Đại Nghĩa, Nguyễn Thanh Liêm, Huỳnh Văn Khá');
 
   // 6. Create Orders & Order Items
   await prisma.order.create({

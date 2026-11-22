@@ -5,6 +5,7 @@ import { PayOSQRModal } from '../components/PayOSQRModal';
 import { GHNLabelModal } from '../components/GHNLabelModal';
 import { ShoppingBag, Search, QrCode, Truck, RefreshCw, Eye, X, Download, Ban, CheckCircle2 } from 'lucide-react';
 import { getSocketClient } from '../../../core/socket/socketClient';
+import { exportToCSV } from '../../../shared/utils/csvExport';
 
 export const OrderListPage: React.FC = () => {
   const [orders, setOrders] = useState<Order[]>([]);
@@ -83,9 +84,82 @@ export const OrderListPage: React.FC = () => {
     PENDING_PAYMENT: { label: 'Chờ Quét QR', class: 'bg-amber-50 text-amber-700 border-amber-200' },
     PAID: { label: 'Đã Thanh Toán', class: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
     PROCESSING: { label: 'Đang Chuẩn Bị Hàng', class: 'bg-blue-50 text-blue-700 border-blue-200' },
+    PACKED: { label: 'Đã Soạn Đơn (Chờ GHN)', class: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
     SHIPPED: { label: 'Đang giao hàng', class: 'bg-purple-50 text-purple-700 border-purple-200' },
     COMPLETED: { label: 'Hoàn Tất', class: 'bg-green-50 text-green-700 border-green-200' },
     CANCELLED: { label: 'Đã Hủy', class: 'bg-red-50 text-red-700 border-red-200' },
+  };
+
+  const handleExportOrdersCSV = () => {
+    if (filteredOrders.length === 0) {
+      alert('Không có dữ liệu đơn hàng để xuất.');
+      return;
+    }
+
+    const headers = [
+      'STT',
+      'Mã Đơn Hàng',
+      'Kênh Bán',
+      'Tên Khách Hàng',
+      'Số Điện Thoại',
+      'Địa Chỉ Nhận Hàng',
+      'Chi Tiết Sản Phẩm & SL',
+      'Tiền Hàng (VNĐ)',
+      'Phí Vận Chuyển (VNĐ)',
+      'Tổng Thanh Toán (VNĐ)',
+      'Phương Thức Thanh Toán',
+      'Trạng Thái Thanh Toán',
+      'Trạng Thái Xử Lý',
+      'Mã Vận Đơn / Mã Sàn',
+      'Thời Gian Tạo Đơn',
+    ];
+
+    const rows = filteredOrders.map((o, idx) => {
+      const itemsDetail =
+        o.items && o.items.length > 0
+          ? o.items
+              .map((it) => `${it.product?.name || 'Sản phẩm'} (SL: ${it.quantity})`)
+              .join('; ')
+          : '1x Sản phẩm';
+      const merchandiseTotal = Math.max(0, o.totalAmount - (o.shippingFee || 0));
+      const channelLabel = o.channel === 'SHOPEE' ? 'Shopee Sàn' : 'Facebook Messenger';
+      const payMethodLabel =
+        o.paymentMethod === 'VIETQR' ? 'Chuyển khoản QR PayOS' : 'Ship COD (Thu hộ)';
+      const payStatusLabel = o.paymentStatus === 'PAID' ? 'Đã thanh toán' : 'Chờ thu tiền';
+      const statusLabel = statusBadges[o.status]?.label || o.status;
+      const trackingCode = o.ghnOrderCode || o.shopeeOrderId || 'Chưa bàn giao';
+      const dateStr = new Date(o.createdAt).toLocaleString('vi-VN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      return [
+        idx + 1,
+        `ORD-${o.orderCode || o.id.slice(0, 8)}`,
+        channelLabel,
+        o.customer?.name || 'Khách hàng',
+        o.customer?.phone || '',
+        o.customer?.address || '',
+        itemsDetail,
+        merchandiseTotal,
+        o.shippingFee || 0,
+        o.totalAmount,
+        payMethodLabel,
+        payStatusLabel,
+        statusLabel,
+        trackingCode,
+        dateStr,
+      ];
+    });
+
+    exportToCSV({
+      filename: `Bao_Cao_Don_Hang_${new Date().toISOString().slice(0, 10)}`,
+      headers,
+      rows,
+    });
   };
 
   return (
@@ -98,27 +172,9 @@ export const OrderListPage: React.FC = () => {
         </div>
         <div className="flex items-center gap-2.5">
           <button
-            onClick={() => {
-              const headers = ['Mã Đơn', 'Khách Hàng', 'SĐT', 'Kênh', 'Tổng Tiền (VNĐ)', 'Trạng Thái', 'Ngày Tạo'];
-              const rows = filteredOrders.map(o => [
-                `#${o.orderCode || o.id.slice(0, 8)}`,
-                `"${o.customer.name}"`,
-                `"${o.customer.phone || ''}"`,
-                o.channel,
-                o.totalAmount,
-                o.status,
-                new Date(o.createdAt).toLocaleDateString('vi-VN')
-              ]);
-              const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-              const encodedUri = encodeURI(csvContent);
-              const link = document.createElement('a');
-              link.setAttribute('href', encodedUri);
-              link.setAttribute('download', `Bao_Cao_Don_Hang_${new Date().toISOString().slice(0, 10)}.csv`);
-              document.body.appendChild(link);
-              link.click();
-              document.body.removeChild(link);
-            }}
+            onClick={handleExportOrdersCSV}
             className="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors shadow-xs"
+            title="Xuất danh sách đơn hàng ra file CSV (Excel)"
           >
             <Download className="h-4 w-4" />
             <span>Tải báo cáo (CSV)</span>

@@ -51,4 +51,17 @@ export const chatApi = {
   updateCustomerTag: async (customerId: string, customTag: string | null): Promise<any> => {
     return axiosClient.put(`/customers/${customerId}`, { customTag });
   },
+  getAutoOrderSetting: async (): Promise<{ success: boolean; data: { autoOrderClosing: boolean } }> => {
+    return axiosClient.get('/chat/auto-order-setting');
+  },
+  updateAutoOrderSetting: async (enabled: boolean): Promise<{ success: boolean; data: { autoOrderClosing: boolean } }> => {
+    return axiosClient.put('/chat/auto-order-setting', { enabled });
+  },
+  simulateCustomerMessage: async (input: {
+    name?: string;
+    phone?: string;
+    text: string;
+  }): Promise<{ success: boolean; data: any; autoClosed?: boolean; order?: any }> => {
+    return axiosClient.post('/chat/simulator/send', input);
+  },
 };

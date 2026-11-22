@@ -14,5 +14,7 @@ router.get('/', validateRequest(queryOrderSchema, 'query'), controller.list);
 router.get('/:id', controller.getById);
 router.post('/', validateRequest(createOrderSchema, 'body'), controller.create);
 router.patch('/:id/status', validateRequest(updateOrderStatusSchema, 'body'), controller.updateStatus);
+router.post('/:id/pack', controller.pack);
+router.post('/:id/handover', controller.handover);
 
 export default router;

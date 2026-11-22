@@ -85,4 +85,17 @@ export class ProductController {
       next(error);
     }
   }
+
+  async getStockLogs(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const logs = await productService.getStockLogs(req.params.id);
+      successResponse({
+        res,
+        message: 'Product stock logs retrieved successfully',
+        data: logs,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }

@@ -18,9 +18,21 @@ enum OrderStatus {
   PENDING_PAYMENT // Chờ quét mã QR
   PAID            // Đã thanh toán tự động
   PROCESSING      // Đang chuẩn bị hàng
-  SHIPPED         // Đã giao cho bên GHN
+  PACKED          // Đã soạn hàng và đóng gói xong tại kho
+  SHIPPED         // Đã bàn giao cho bên GHN vận chuyển
   COMPLETED       // Giao thành công
   CANCELLED       // Đơn bị hủy
+}
+
+enum PaymentMethod {
+  COD             // Thanh toán khi nhận hàng
+  VIETQR          // Chuyển khoản VietQR qua PayOS
+}
+
+enum PaymentStatus {
+  UNPAID          // Chưa thanh toán
+  PAID            // Đã thanh toán
+  REFUNDED        // Đã hoàn tiền
 }
 
 enum OrderChannel {
@@ -40,12 +52,13 @@ enum MessageType {
 }
 
 model User {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  password  String
-  name      String
+  id                String    @id @default(uuid())
+  email             String    @unique
+  password          String
+  name              String
   role              Role      @default(STAFF)
   shopName          String?   @default("Bình Dương Commerce")
+  autoOrderClosing  Boolean   @default(true) // Cấu hình bật/tắt tự động chốt đơn 100%
   fbPageId          String?
   fbPageName        String?
   fbPageAccessToken String?
@@ -54,17 +67,18 @@ model User {
 }
 
 model Product {
-  id              String           @id @default(uuid())
-  sku             String           @unique // Mã quản lý kho gốc
-  name            String
-  description     String?
-  price           Float            // Giá bán gốc tại kho
-  stock           Int              // Tồn kho gốc nội bộ
-  weight          Int              @default(500) // Grams phục vụ tính ship GHN
+  id                String               @id @default(uuid())
+  sku               String               @unique // Mã quản lý kho gốc
+  name              String
+  description       String?
+  price             Float                // Giá bán gốc tại kho
+  stock             Int                  // Tồn kho gốc nội bộ
+  weight            Int                  @default(500) // Grams phục vụ tính ship GHN
   shopeeItemMapping ShopeeProductMapping?
-  orderItems      OrderItem[]
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  orderItems        OrderItem[]
+  stockAuditLogs    StockAuditLog[]
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
 }
 
 model ShopeeProductMapping {
@@ -90,23 +104,35 @@ model Customer {
 }
 
 model Order {
-  id              String       @id @default(uuid())
-  orderCode       Int          @unique @default(autoincrement()) // Dùng làm orderCode cho PayOS
-  channel         OrderChannel
-  customerId      String
-  customer        Customer     @relation(fields: [customerId], references: [id])
-  status          OrderStatus  @default(PENDING_PAYMENT)
-  totalAmount     Float
-  shippingFee     Float        @default(0)
-  payosPaymentId  String?      @unique // ID giao dịch tạo từ PayOS
-  ghnOrderCode    String?      @unique // Mã vận đơn từ Giao Hàng Nhanh
-  shopeeOrderId   String?      @unique // Mã đơn hàng nếu kéo từ Shopee về
-  items           OrderItem[]
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  id                 String          @id @default(uuid())
+  orderCode          Int             @unique @default(autoincrement()) // Dùng làm orderCode cho PayOS / Mã đơn hiển thị
+  channel            OrderChannel
+  customerId         String
+  customer           Customer        @relation(fields: [customerId], references: [id])
+  status             OrderStatus     @default(PROCESSING)
+  paymentMethod      PaymentMethod   @default(COD)
+  paymentStatus      PaymentStatus   @default(UNPAID)
+  totalAmount        Float
+  shippingFee        Float           @default(0)
+  codAmount          Float           @default(0) // Tiền shipper GHN cần thu hộ
+  payosPaymentId     String?         @unique // ID giao dịch tạo từ PayOS
+  ghnOrderCode       String?         @unique // Mã vận đơn từ Giao Hàng Nhanh
+  shopeeOrderId      String?         @unique // Mã đơn hàng nếu kéo từ Shopee về
+  packedAt           DateTime?       // Thời điểm nhân viên xác nhận đã soạn xong hàng
+  shopeeEscrowAmount Float?          // Tiền Shopee thực trả vào ví sau khi cấn trừ phí sàn
+  shopeePlatformFee  Float?          // Tổng phí sàn Shopee đã khấu trừ
+  ghnSettledAmount   Float?          // Tiền GHN thực chuyển khoản cho shop sau khi trừ phí ship
+  settlementStatus   String?         @default("PENDING") // 'PENDING' | 'SETTLED' | 'DISCREPANCY'
+  settledAt          DateTime?       // Ngày hoàn tất đối soát
+  items              OrderItem[]
+  stockAuditLogs     StockAuditLog[]
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
 
   @@index([customerId])
   @@index([channel, status])
+  @@index([paymentMethod, paymentStatus])
+  @@index([settlementStatus])
   @@index([createdAt])
 }
 
@@ -121,6 +147,24 @@ model OrderItem {
 
   @@index([orderId])
   @@index([productId])
+}
+
+model StockAuditLog {
+  id            String   @id @default(uuid())
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orderId       String?
+  order         Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  changeQty     Int      // Số lượng thay đổi (- khi xuất/giữ, + khi hoàn/nhập)
+  previousStock Int      // Tồn kho trước biến động
+  newStock      Int      // Tồn kho sau biến động
+  type          String   // 'AUTO_ORDER_HOLD' | 'ORDER_CANCEL_RESTORE' | 'MANUAL_IMPORT' | 'STOCK_ADJUST'
+  note          String?  // Ghi chú lý do biến động
+  createdAt     DateTime @default(now())
+
+  @@index([productId])
+  @@index([orderId])
+  @@index([createdAt])
 }
 
 model Conversation {

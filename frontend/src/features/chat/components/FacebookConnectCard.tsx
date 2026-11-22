@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { facebookPageApi, type FacebookPageItem, type FacebookStatusResponse } from '../services/facebookPageApi';
 import { CheckCircle2, RefreshCw, Unlink, Globe, AlertCircle, X, ShieldCheck } from 'lucide-react';
 
@@ -163,9 +164,9 @@ export const FacebookConnectCard: React.FC = () => {
       </div>
 
       {/* MODAL KẾT NỐI FANPAGE FACEBOOK */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      {isModalOpen && createPortal(
+        <div className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200 relative z-10">
             {/* Modal Header */}
             <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -281,7 +282,8 @@ export const FacebookConnectCard: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

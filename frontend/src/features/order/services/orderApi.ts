@@ -4,9 +4,14 @@ export type OrderStatus =
   | 'PENDING_PAYMENT'
   | 'PAID'
   | 'PROCESSING'
+  | 'PACKED'
   | 'SHIPPED'
   | 'COMPLETED'
   | 'CANCELLED';
+
+export type PaymentMethod = 'COD' | 'VIETQR';
+export type PaymentStatus = 'UNPAID' | 'PAID' | 'REFUNDED';
+export type SettlementStatus = 'PENDING' | 'SETTLED' | 'DISPUTED';
 
 export type OrderChannel = 'FACEBOOK' | 'SHOPEE';
 
@@ -39,9 +44,18 @@ export interface Order {
   status: OrderStatus;
   totalAmount: number;
   shippingFee: number;
+  paymentMethod?: PaymentMethod;
+  paymentStatus?: PaymentStatus;
   payosPaymentId?: string;
   ghnOrderCode?: string;
   shopeeOrderId?: string;
+  settlementStatus?: SettlementStatus;
+  codAmount?: number;
+  platformFee?: number;
+  netPayout?: number;
+  packedAt?: string;
+  shippedAt?: string;
+  completedAt?: string;
   items: OrderItem[];
   createdAt: string;
   updatedAt: string;
@@ -50,6 +64,7 @@ export interface Order {
 export interface CreateOrderInput {
   customerId: string;
   channel?: OrderChannel;
+  paymentMethod?: PaymentMethod;
   items: {
     productId: string;
     quantity: number;
@@ -57,8 +72,11 @@ export interface CreateOrderInput {
 }
 
 export const orderApi = {
-  getOrders: async (status?: string): Promise<{ success: boolean; data: Order[] }> => {
-    const query = status ? `?status=${status}` : '';
+  getOrders: async (status?: string, limit: number = 200): Promise<{ success: boolean; data: Order[] }> => {
+    const params = new URLSearchParams();
+    if (status) params.append('status', status);
+    if (limit) params.append('limit', String(limit));
+    const query = params.toString() ? `?${params.toString()}` : '';
     return axiosClient.get(`/orders${query}`);
   },
   getOrderById: async (id: string): Promise<{ success: boolean; data: Order }> => {
@@ -69,6 +87,12 @@ export const orderApi = {
   },
   updateStatus: async (id: string, status: OrderStatus): Promise<{ success: boolean; data: Order }> => {
     return axiosClient.patch(`/orders/${id}/status`, { status });
+  },
+  packOrder: async (id: string): Promise<{ success: boolean; data: Order }> => {
+    return axiosClient.post(`/orders/${id}/pack`);
+  },
+  handoverOrder: async (id: string): Promise<{ success: boolean; data: Order }> => {
+    return axiosClient.post(`/orders/${id}/handover`);
   },
 };
 

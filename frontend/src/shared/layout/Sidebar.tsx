@@ -13,6 +13,7 @@ import {
   User as UserIcon,
   ShieldCheck,
   UserPlus,
+  Scale,
 } from 'lucide-react';
 import { StaffModal } from '../../features/admin/components/StaffModal';
 import type { Role } from '../../features/auth/authSlice';
@@ -46,6 +47,12 @@ export const Sidebar: React.FC = () => {
       path: '/analytics',
       icon: BarChart3,
       roles: ['ADMIN'], // Chỉ Chủ shop (ADMIN) mới được xem số liệu tài chính
+    },
+    {
+      label: 'Đối soát & Quyết toán',
+      path: '/reconciliation',
+      icon: Scale,
+      roles: ['ADMIN'], // Chỉ Chủ shop (ADMIN) mới được xem số liệu quyết toán tài chính
     },
     {
       label: 'Tin nhắn Messenger',

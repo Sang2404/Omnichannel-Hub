@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Search, ShoppingBag, Users, Package, MessageSquare, X, Command } from 'lucide-react';
+import { Search, ShoppingBag, Users, Package, MessageSquare, X, Command, Smartphone } from 'lucide-react';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -34,21 +35,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
   };
 
   const sampleItems = [
-    { type: 'order', title: 'Đơn hàng #1 - Nguyễn Văn A (400.000đ)', path: '/orders', icon: ShoppingBag },
-    { type: 'order', title: 'Đơn hàng #2 - Trần Thị B (170.000đ)', path: '/orders', icon: ShoppingBag },
+    { type: 'order', title: 'Đơn hàng #1 - Nguyễn Văn An (400.000đ)', path: '/orders', icon: ShoppingBag },
+    { type: 'order', title: 'Đơn hàng #2 - Trần Mai Anh (170.000đ)', path: '/orders', icon: ShoppingBag },
     { type: 'product', title: 'SKU: PROD-JEANS-001 - Quần Jeans Slimfit', path: '/products', icon: Package },
     { type: 'product', title: 'SKU: PROD-TSHIRT-002 - Áo T-Shirt Cotton', path: '/products', icon: Package },
-    { type: 'customer', title: 'Khách hàng: Nguyễn Văn A (0987654321)', path: '/customers', icon: Users },
-    { type: 'chat', title: 'Hội thoại Chat Facebook: Nguyễn Văn A', path: '/chat', icon: MessageSquare },
+    { type: 'customer', title: 'Khách hàng: Nguyễn Hoàng Nam (0988776655)', path: '/customers', icon: Users },
+    { type: 'chat', title: 'Hội thoại Chat Facebook: Nguyễn Hoàng Nam', path: '/chat', icon: MessageSquare },
+    { type: 'tool', title: 'Mô phỏng trải nghiệm khách hàng (Customer Simulator)', path: '/demo-customer-chat', icon: Smartphone },
   ];
 
   const filteredItems = sampleItems.filter((item) =>
     item.title.toLowerCase().includes(query.toLowerCase())
   );
 
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-start justify-center pt-24 px-4 animate-in fade-in duration-150">
-      <div className="w-full max-w-xl bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden">
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-sm flex items-start justify-center pt-24 px-4 animate-in fade-in duration-150">
+      <div className="w-full max-w-xl bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden relative z-10">
         {/* Search Input Bar */}
         <div className="flex items-center px-4 py-3 border-b border-slate-200 gap-3">
           <Search className="h-4 w-4 text-slate-400 shrink-0" />
@@ -105,6 +107,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
           <span>Nhấn Enter để chọn</span>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
