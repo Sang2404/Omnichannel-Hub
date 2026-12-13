@@ -1,6 +1,11 @@
 import { Router } from 'express';
 import { ProductController } from './product.controller';
-import { createProductSchema, updateProductSchema, queryProductSchema } from './product.validation';
+import {
+  createProductSchema,
+  updateProductSchema,
+  queryProductSchema,
+  adjustStockSchema,
+} from './product.validation';
 import { validateRequest } from '../../shared/middlewares/validate.middleware';
 import { authMiddleware } from '../../shared/middlewares/auth.middleware';
 import { requireRoles } from '../../shared/middlewares/role.middleware';
@@ -20,6 +25,9 @@ router.get('/:id', controller.getById);
 
 // Get product stock audit logs - Staff and Admin can view
 router.get('/:id/stock-logs', controller.getStockLogs);
+
+// Adjust / import product stock - Staff and Admin
+router.post('/:id/adjust-stock', validateRequest(adjustStockSchema, 'body'), controller.adjustStock);
 
 // Create product - Shop Owner only
 router.post(

@@ -19,6 +19,8 @@ router.get('/chat-conversion', validateRequest(analyticsQuerySchema, 'query'), c
 router.get('/inventory-alerts', controller.getInventoryAlerts);
 router.get('/settlement/overview', controller.getSettlementOverview);
 router.get('/settlement/orders', controller.getSettlementOrders);
+router.patch('/settlement/orders/:orderId', requireRoles(Role.ADMIN), controller.confirmOrderSettlement);
+router.post('/settlement/batch-settle', requireRoles(Role.ADMIN), controller.batchSettleOrders);
 
 // Financial Profit & Deep Business Intelligence - Shop Owner (ADMIN) only
 router.get('/channel-performance', requireRoles(Role.ADMIN), validateRequest(analyticsQuerySchema, 'query'), controller.getChannelPerformance);

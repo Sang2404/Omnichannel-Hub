@@ -83,4 +83,17 @@ export class OrderController {
       next(error);
     }
   }
+
+  async remindPayment(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await orderService.remindPayment(req.params.id);
+      successResponse({
+        res,
+        message: 'Payment reminder sent to customer conversation successfully',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }

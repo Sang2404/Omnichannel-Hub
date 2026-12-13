@@ -101,4 +101,27 @@ export class AnalyticsController {
       next(error);
     }
   }
+
+  async confirmOrderSettlement(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { settlementStatus, actualNetAmount } = req.body;
+      const data = await analyticsService.confirmOrderSettlement(req.params.orderId, {
+        settlementStatus: settlementStatus || 'SETTLED',
+        actualNetAmount,
+      });
+      successResponse({ res, message: 'Order settlement updated successfully', data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async batchSettleOrders(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { orderIds } = req.body;
+      const data = await analyticsService.batchSettleOrders(orderIds || []);
+      successResponse({ res, message: 'Batch settlement completed successfully', data });
+    } catch (error) {
+      next(error);
+    }
+  }
 }

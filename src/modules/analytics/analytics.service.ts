@@ -27,6 +27,20 @@ export class AnalyticsService {
   /**
    * Helper to determine trend direction.
    */
+  /**
+   * Resolves true unit cost (COGS) from variant or product costPrice;
+   * falls back to 60% of unit price only if costPrice has not been configured (> 0).
+   */
+  private getItemUnitCost(item: any): number {
+    if (item?.variant?.costPrice && item.variant.costPrice > 0) {
+      return item.variant.costPrice;
+    }
+    if (item?.product?.costPrice && item.product.costPrice > 0) {
+      return item.product.costPrice;
+    }
+    return (item?.product?.price || item?.price || 0) * 0.6;
+  }
+
   private getTrend(percent: number): 'up' | 'down' | 'stable' {
     if (percent > 0.5) return 'up';
     if (percent < -0.5) return 'down';
@@ -49,7 +63,7 @@ export class AnalyticsService {
       where: {
         createdAt: { gte: current.startDate, lte: current.endDate },
       },
-      include: { items: { include: { product: true } } },
+      include: { items: { include: { product: true, variant: true } } },
     });
 
     const currentNewCustCount = await prisma.customer.count({
@@ -61,7 +75,7 @@ export class AnalyticsService {
       where: {
         createdAt: { gte: previous.startDate, lte: previous.endDate },
       },
-      include: { items: { include: { product: true } } },
+      include: { items: { include: { product: true, variant: true } } },
     });
 
     const previousNewCustCount = await prisma.customer.count({
@@ -94,9 +108,9 @@ export class AnalyticsService {
             platformFees += productRev * 0.065;
           }
 
-          // COGS (Cost of Goods Sold) assumed as 60% of base product price for profit formulas
+          // COGS (Cost of Goods Sold) computed from real variant/product costPrice (fallback 60%)
           for (const item of order.items) {
-            costOfGoods += (item.product?.price || item.price) * 0.6 * item.quantity;
+            costOfGoods += this.getItemUnitCost(item) * item.quantity;
           }
         }
       }
@@ -241,7 +255,7 @@ export class AnalyticsService {
       where: {
         createdAt: { gte: current.startDate, lte: current.endDate },
       },
-      include: { items: { include: { product: true } } },
+      include: { items: { include: { product: true, variant: true } } },
     });
 
     const initMetrics = (name: 'FACEBOOK' | 'SHOPEE') => ({
@@ -273,7 +287,7 @@ export class AnalyticsService {
         }
 
         for (const item of order.items) {
-          metricsMap[ch].cogs += (item.product?.price || item.price) * 0.6 * item.quantity;
+          metricsMap[ch].cogs += this.getItemUnitCost(item) * item.quantity;
         }
       }
     }
@@ -343,7 +357,7 @@ export class AnalyticsService {
         createdAt: { gte: current.startDate, lte: current.endDate },
         status: { in: [OrderStatus.PAID, OrderStatus.SHIPPED, OrderStatus.COMPLETED] },
       },
-      include: { items: { include: { product: true } } },
+      include: { items: { include: { product: true, variant: true } } },
     });
 
     const dailyFin: Record<string, { revenue: number; shipping: number; platform: number; cogs: number }> = {};
@@ -363,7 +377,7 @@ export class AnalyticsService {
         }
 
         for (const item of order.items) {
-          dailyFin[day].cogs += (item.product?.price || item.price) * 0.6 * item.quantity;
+          dailyFin[day].cogs += this.getItemUnitCost(item) * item.quantity;
         }
       }
     }
@@ -437,6 +451,7 @@ export class AnalyticsService {
       },
       include: {
         product: { include: { shopeeItemMapping: true } },
+        variant: true,
         order: true,
       },
     });
@@ -449,6 +464,7 @@ export class AnalyticsService {
         name: string;
         quantity: number;
         revenue: number;
+        cogs: number;
         currentStock: number;
         fbQuantity: number;
         shopeeQuantity: number;
@@ -466,6 +482,7 @@ export class AnalyticsService {
           name: prod.name,
           quantity: 0,
           revenue: 0,
+          cogs: 0,
           currentStock: prod.stock,
           fbQuantity: 0,
           shopeeQuantity: 0,
@@ -475,6 +492,7 @@ export class AnalyticsService {
       productMap[pid].quantity += item.quantity;
       const itemRev = item.price * item.quantity;
       productMap[pid].revenue += itemRev;
+      productMap[pid].cogs += this.getItemUnitCost(item) * item.quantity;
 
       if (item.order.channel === OrderChannel.FACEBOOK) {
         productMap[pid].fbQuantity += item.quantity;
@@ -487,7 +505,7 @@ export class AnalyticsService {
       // Calculate net profit (revenue - platform fees - COGS)
       const shopeeRevenueRatio = item.quantity > 0 ? item.shopeeQuantity / item.quantity : 0;
       const platformFee = item.revenue * shopeeRevenueRatio * 0.065;
-      const cogs = item.revenue * 0.6; // 60% COGS cost model
+      const cogs = item.cogs;
       const netProfit = item.revenue - platformFee - cogs;
 
       // Status helper
@@ -907,7 +925,7 @@ export class AnalyticsService {
   async getSettlementOverview() {
     const orders = await prisma.order.findMany({
       where: {
-        status: { not: 'CANCELLED' as any },
+        status: { notIn: ['CANCELLED', 'RETURNED'] as any },
       },
       include: { customer: true, items: true },
     });
@@ -1038,7 +1056,7 @@ export class AnalyticsService {
     const skip = (page - 1) * limit;
 
     const where: any = {
-      status: { not: 'CANCELLED' as any },
+      status: { notIn: ['CANCELLED', 'RETURNED'] as any },
     };
 
     if (query.channel && query.channel !== 'ALL') {
@@ -1049,11 +1067,13 @@ export class AnalyticsService {
       if (query.settlementStatus === 'SETTLED') {
         where.OR = [
           { settlementStatus: 'SETTLED' },
-          { status: 'COMPLETED' },
+          { AND: [{ settlementStatus: { not: 'DISCREPANCY' } }, { status: 'COMPLETED' }] },
         ];
+      } else if (query.settlementStatus === 'DISCREPANCY') {
+        where.settlementStatus = 'DISCREPANCY';
       } else {
         where.AND = [
-          { settlementStatus: { not: 'SETTLED' } },
+          { settlementStatus: { notIn: ['SETTLED', 'DISCREPANCY'] } },
           { status: { not: 'COMPLETED' } },
         ];
       }
@@ -1083,7 +1103,8 @@ export class AnalyticsService {
     ]);
 
     const items = rawOrders.map((ord) => {
-      const isSettled = ord.settlementStatus === 'SETTLED' || ord.status === 'COMPLETED';
+      const isDiscrepancy = ord.settlementStatus === 'DISCREPANCY';
+      const isSettled = !isDiscrepancy && (ord.settlementStatus === 'SETTLED' || ord.status === 'COMPLETED');
       let platformFee = 0;
       let shippingFee = ord.shippingFee || 0;
       let netPayout = ord.totalAmount;
@@ -1093,7 +1114,7 @@ export class AnalyticsService {
         netPayout = ord.shopeeEscrowAmount || (ord.totalAmount - platformFee);
       } else if (ord.paymentMethod === 'COD') {
         shippingFee = ord.shippingFee || 30000;
-        netPayout = Math.max(0, ord.totalAmount - shippingFee);
+        netPayout = ord.ghnSettledAmount || Math.max(0, ord.totalAmount - shippingFee);
       }
 
       const partnerCode = ord.ghnOrderCode || ord.shopeeOrderId || `INT_${ord.orderCode}`;
@@ -1120,7 +1141,7 @@ export class AnalyticsService {
         platformFee,
         shippingFee,
         netPayout,
-        settlementStatus: isSettled ? 'SETTLED' : 'PENDING',
+        settlementStatus: isDiscrepancy ? 'DISCREPANCY' : isSettled ? 'SETTLED' : 'PENDING',
         settledAt: ord.settledAt || (isSettled ? ord.updatedAt : null),
         reconciliationNote: note,
         createdAt: ord.createdAt,
@@ -1135,5 +1156,66 @@ export class AnalyticsService {
       totalPages: Math.ceil(total / limit),
       items,
     };
+  }
+
+  /**
+   * Confirms or flags discrepancy for a single order's financial settlement.
+   */
+  async confirmOrderSettlement(
+    orderId: string,
+    input: {
+      settlementStatus: 'SETTLED' | 'DISCREPANCY' | 'PENDING';
+      actualNetAmount?: number;
+    }
+  ) {
+    const order = await prisma.order.findUnique({ where: { id: orderId } });
+    if (!order) {
+      throw new Error('Order not found');
+    }
+
+    const dataPatch: any = {
+      settlementStatus: input.settlementStatus,
+      settledAt: input.settlementStatus === 'SETTLED' ? new Date() : null,
+    };
+
+    if (input.settlementStatus === 'SETTLED') {
+      dataPatch.paymentStatus = 'PAID';
+    }
+
+    if (typeof input.actualNetAmount === 'number' && input.actualNetAmount >= 0) {
+      if (order.channel === 'SHOPEE') {
+        dataPatch.shopeeEscrowAmount = input.actualNetAmount;
+        dataPatch.shopeePlatformFee = Math.max(0, order.totalAmount - input.actualNetAmount);
+      } else {
+        dataPatch.ghnSettledAmount = input.actualNetAmount;
+      }
+    }
+
+    const updated = await prisma.order.update({
+      where: { id: orderId },
+      data: dataPatch,
+    });
+
+    return updated;
+  }
+
+  /**
+   * Batch settles multiple orders at once.
+   */
+  async batchSettleOrders(orderIds: string[]) {
+    if (!Array.isArray(orderIds) || orderIds.length === 0) {
+      return { count: 0 };
+    }
+
+    const result = await prisma.order.updateMany({
+      where: { id: { in: orderIds } },
+      data: {
+        settlementStatus: 'SETTLED',
+        settledAt: new Date(),
+        paymentStatus: 'PAID' as any,
+      },
+    });
+
+    return { count: result.count };
   }
 }

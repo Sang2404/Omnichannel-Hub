@@ -3,6 +3,7 @@ import { ApiError } from '../../shared/utils/api-error';
 import { FacebookService } from '../../integrations/facebook/facebook.service';
 import { OrderService } from '../order/order.service';
 import { AiOrderParserService } from './ai-parser.service';
+import { NotificationService } from '../notification/notification.service';
 import { getSocketServer } from '../../config/socket';
 import { logger } from '../../shared/utils/logger';
 import { OrderChannel, PaymentMethod } from '@prisma/client';
@@ -15,21 +16,41 @@ type QueryConversationInput = z.infer<typeof queryConversationSchema>;
 const fbService = new FacebookService();
 const orderService = new OrderService();
 const aiParser = new AiOrderParserService();
+const notificationService = new NotificationService();
 
 // In-memory fallback if User table is not initialized yet
 let globalAutoOrderClosing = true;
 
 export class ChatService {
   /**
-   * Retrieves conversations with paginated queries.
+   * Retrieves conversations with paginated & filtered queries across omnichannel sources.
    */
   async listConversations(query: QueryConversationInput) {
-    const { page, limit } = query;
+    const { page, limit, channel, filter, search } = query;
     const skip = (page - 1) * limit;
 
+    const where: any = {};
+    if (channel && channel !== 'ALL') {
+      where.channel = channel;
+    }
+    if (filter === 'UNREAD') {
+      where.unreadCount = { gt: 0 };
+    } else if (filter === 'NO_ORDER') {
+      where.hasOrder = false;
+    }
+    if (search && search.trim()) {
+      const q = search.trim();
+      where.OR = [
+        { customer: { name: { contains: q, mode: 'insensitive' } } },
+        { customer: { phone: { contains: q, mode: 'insensitive' } } },
+        { lastMessage: { contains: q, mode: 'insensitive' } },
+      ];
+    }
+
     const [total, conversations] = await prisma.$transaction([
-      prisma.conversation.count(),
+      prisma.conversation.count({ where }),
       prisma.conversation.findMany({
+        where,
         skip,
         take: limit,
         orderBy: { lastActiveAt: 'desc' },
@@ -58,7 +79,7 @@ export class ChatService {
   }
 
   /**
-   * Retrieves messages belonging to a conversation.
+   * Retrieves messages belonging to a conversation and marks unread counter as 0.
    */
   async getMessages(conversationId: string) {
     const conversation = await prisma.conversation.findUnique({
@@ -69,6 +90,15 @@ export class ChatService {
       throw ApiError.notFound('Conversation not found');
     }
 
+    if ((conversation as any).unreadCount > 0) {
+      try {
+        await prisma.conversation.update({
+          where: { id: conversationId },
+          data: { unreadCount: 0 } as any,
+        });
+      } catch {}
+    }
+
     return prisma.message.findMany({
       where: { conversationId },
       orderBy: { createdAt: 'asc' },
@@ -76,17 +106,61 @@ export class ChatService {
   }
 
   /**
-   * Sends a message from Staff/Shop to customer.
+   * Explicitly marks a conversation as read.
+   */
+  async markConversationRead(conversationId: string) {
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+    });
+    if (!conversation) {
+      throw ApiError.notFound('Conversation not found');
+    }
+    return prisma.conversation.update({
+      where: { id: conversationId },
+      data: { unreadCount: 0 } as any,
+    });
+  }
+
+  /**
+   * Hides or unhides a comment/livestream message (e.g. phone number anti-poaching protection).
+   */
+  async toggleHideMessage(messageId: string, isHidden: boolean) {
+    const existing = await prisma.message.findUnique({
+      where: { id: messageId },
+    });
+    if (!existing) {
+      throw ApiError.notFound('Message not found');
+    }
+
+    const updated = await prisma.message.update({
+      where: { id: messageId },
+      data: { isHidden } as any,
+    });
+
+    try {
+      const io = getSocketServer();
+      io.emit('chat:message-updated', {
+        conversationId: updated.conversationId,
+        message: updated,
+      });
+    } catch {}
+
+    return updated;
+  }
+
+  /**
+   * Sends a message (Text, QR, Image, or Product Card) from Staff/Shop to customer.
    */
   async sendStaffMessage(input: SendMessageInput) {
-    let { customerId, conversationId, content, messageType } = input;
+    let { customerId, conversationId, content, messageType, metadata } = input;
 
-    if (!customerId && conversationId) {
-      const conv = await prisma.conversation.findUnique({
+    let existingConv: any = null;
+    if (conversationId) {
+      existingConv = await prisma.conversation.findUnique({
         where: { id: conversationId },
       });
-      if (conv) {
-        customerId = conv.customerId;
+      if (existingConv && !customerId) {
+        customerId = existingConv.customerId;
       }
     }
 
@@ -113,9 +187,12 @@ export class ChatService {
       }
     }
 
-    let conversation = await prisma.conversation.findFirst({
-      where: { customerId },
-    });
+    let conversation =
+      existingConv ||
+      (await prisma.conversation.findFirst({
+        where: { customerId },
+        orderBy: { lastActiveAt: 'desc' },
+      }));
 
     if (!conversation) {
       conversation = await prisma.conversation.create({
@@ -129,8 +206,9 @@ export class ChatService {
         senderType: 'STAFF',
         content,
         messageType: (messageType as any) || 'TEXT',
+        ...(metadata ? { metadata } : {}),
         fbMessageId,
-      },
+      } as any,
     });
 
     await prisma.conversation.update({
@@ -138,7 +216,8 @@ export class ChatService {
       data: {
         lastMessage: content,
         lastActiveAt: new Date(),
-      },
+        unreadCount: 0,
+      } as any,
     });
 
     try {
@@ -206,6 +285,7 @@ export class ChatService {
     conversationId: string;
     text: string;
     senderId?: string;
+    conversationChannel?: 'FB_MESSENGER' | 'FB_COMMENT' | 'FB_LIVESTREAM' | 'SHOPEE_CHAT';
   }) {
     const isAutoEnabled = await this.getAutoOrderSetting();
     if (!isAutoEnabled) {
@@ -266,9 +346,11 @@ export class ChatService {
 
     // Place Order 100% automatically
     try {
+      const targetOrderChannel =
+        params.conversationChannel === 'SHOPEE_CHAT' ? OrderChannel.SHOPEE : OrderChannel.FACEBOOK;
       const orderResult = await orderService.placeOrder({
         customerId: activeCustomer.id,
-        channel: OrderChannel.FACEBOOK,
+        channel: targetOrderChannel,
         paymentMethod,
         items: [
           {
@@ -305,7 +387,8 @@ export class ChatService {
         data: {
           lastMessage: botReplyText,
           lastActiveAt: new Date(),
-        },
+          hasOrder: true,
+        } as any,
       });
 
       // Dispatch to Facebook if connected
@@ -331,19 +414,14 @@ export class ChatService {
         });
       } catch (socketErr) {}
 
-      // Persistent notification
+      // Persistent real-time notification
       try {
-        if (prisma.notification?.create) {
-          await prisma.notification.create({
-            data: {
-              title: `🤖 Tự động chốt đơn thành công #${newOrder.orderCode}`,
-              message: `AI đã chốt đơn ${parsed.suggestedProduct!.name} x${parsed.quantity} cho khách ${activeCustomer.name} (${paymentMethod === PaymentMethod.COD ? 'Ship COD' : 'VietQR'}).`,
-              category: 'order',
-              link: '/orders',
-              isRead: false,
-            },
-          });
-        }
+        await notificationService.createNotification({
+          title: `Tự động chốt đơn thành công #${newOrder.orderCode}`,
+          message: `AI đã chốt đơn ${parsed.suggestedProduct!.name} x${parsed.quantity} cho khách ${activeCustomer.name} (${paymentMethod === PaymentMethod.COD ? 'Ship COD' : 'VietQR'}).`,
+          category: 'order',
+          link: '/orders',
+        });
       } catch (notifErr) {}
 
       logger.info(`SUCCESS: Automated order #${newOrder.orderCode} closed successfully for customer ${activeCustomer.name}`);
@@ -355,21 +433,26 @@ export class ChatService {
   }
 
   /**
-   * Simulates a Customer sending a chat message to the Shop (Customer Simulator Portal).
-   * Fully triggers the incoming message processing and auto-order closing engine.
+   * Simulates a Customer sending a message/comment to the Shop across Omnichannel sources:
+   * FB_MESSENGER | FB_COMMENT | FB_LIVESTREAM | SHOPEE_CHAT.
    */
-  async simulateCustomerMessage(input: { name?: string; phone?: string; text: string }) {
+  async simulateCustomerMessage(input: {
+    name?: string;
+    phone?: string;
+    text: string;
+    channel?: 'FB_MESSENGER' | 'FB_COMMENT' | 'FB_LIVESTREAM' | 'SHOPEE_CHAT';
+    postTitle?: string;
+  }) {
     const { text } = input;
     const name = input.name?.trim() || 'Khách Hàng Demo';
     const phone = input.phone?.trim() || undefined;
+    const simChannel = input.channel || 'FB_MESSENGER';
+    const postTitle = input.postTitle?.trim() || undefined;
 
     // 1. Find or create simulator customer
     let customer = await prisma.customer.findFirst({
       where: {
-        OR: [
-          { fbUserId: 'sim_demo_customer' },
-          { name },
-        ],
+        OR: [{ fbUserId: 'sim_demo_customer' }, { name }],
       },
     });
 
@@ -389,14 +472,23 @@ export class ChatService {
       });
     }
 
-    // 2. Find or create conversation
+    // 2. Find or create conversation for this customer & channel
+    const convWhere: any =
+      input.channel && input.channel !== 'FB_MESSENGER'
+        ? { customerId: customer.id, channel: simChannel }
+        : { customerId: customer.id };
+
     let conversation = await prisma.conversation.findFirst({
-      where: { customerId: customer.id },
+      where: convWhere,
     });
 
     if (!conversation) {
       conversation = await prisma.conversation.create({
-        data: { customerId: customer.id },
+        data: {
+          customerId: customer.id,
+          ...(input.channel ? { channel: simChannel } : {}),
+          ...(postTitle ? { postTitle } : {}),
+        } as any,
       });
     }
 
@@ -411,24 +503,45 @@ export class ChatService {
       },
     });
 
+    const nextUnread = (((conversation as any)?.unreadCount as number) || 0) + 1;
     await prisma.conversation.update({
       where: { id: conversation.id },
       data: {
         lastMessage: text,
         lastActiveAt: new Date(),
-      },
+        ...(input.channel ? { channel: simChannel, unreadCount: nextUnread } : {}),
+        ...(postTitle ? { postTitle } : {}),
+      } as any,
     });
 
-    // 4. Real-time broadcast for dashboard
+    // 4. Real-time broadcast for dashboard & notification bell
     try {
       const io = getSocketServer();
       io.emit('chat:new-message', {
         customerId: customer.id,
         customerName: customer.name,
         conversationId: conversation.id,
+        channel: simChannel,
         message,
       });
     } catch (socketErr) {}
+
+    try {
+      const channelLabel =
+        simChannel === 'FB_LIVESTREAM'
+          ? 'Livestream Facebook'
+          : simChannel === 'FB_COMMENT'
+          ? 'Bình luận Fanpage'
+          : simChannel === 'SHOPEE_CHAT'
+          ? 'Shopee Chat'
+          : 'Messenger';
+      await notificationService.createNotification({
+        title: `Tương tác mới từ ${channelLabel}`,
+        message: `${customer.name}: "${text.slice(0, 75)}"`,
+        category: 'chat',
+        link: '/chat',
+      });
+    } catch {}
 
     // 5. Trigger Auto-Order Closing Engine
     const autoCloseResult = await this.autoCloseOrderIfEligible({
@@ -436,6 +549,7 @@ export class ChatService {
       conversationId: conversation.id,
       text,
       senderId: customer.fbUserId || undefined,
+      conversationChannel: simChannel,
     });
 
     let botMessage = (autoCloseResult as any).botMessage || null;

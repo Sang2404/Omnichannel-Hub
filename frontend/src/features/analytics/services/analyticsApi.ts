@@ -217,7 +217,7 @@ export interface SettlementOrder {
   totalAmount: number;
   paymentMethod: 'COD' | 'VIETQR';
   paymentStatus: 'UNPAID' | 'PAID' | 'REFUNDED';
-  settlementStatus: 'SETTLED' | 'PENDING' | 'DISPUTED';
+  settlementStatus: 'SETTLED' | 'PENDING' | 'DISPUTED' | 'DISCREPANCY';
   platformFee: number;
   shippingFee: number;
   netPayout: number;
@@ -282,5 +282,16 @@ export const analyticsApi = {
     page?: number;
   }): Promise<ApiResponse<SettlementOrder[]>> => {
     return axiosClient.get('/analytics/settlement/orders', { params });
+  },
+
+  confirmOrderSettlement: async (
+    orderId: string,
+    payload: { settlementStatus: 'SETTLED' | 'DISCREPANCY' | 'PENDING'; actualNetAmount?: number }
+  ): Promise<ApiResponse<any>> => {
+    return axiosClient.patch(`/analytics/settlement/orders/${orderId}`, payload);
+  },
+
+  batchSettleOrders: async (orderIds: string[]): Promise<ApiResponse<{ count: number }>> => {
+    return axiosClient.post('/analytics/settlement/batch-settle', { orderIds });
   },
 };

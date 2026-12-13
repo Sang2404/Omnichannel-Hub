@@ -19,6 +19,17 @@ console.log('🤖 Giả lập Chat Khách : http://localhost:5173/demo-customer-
 console.log('----------------------------------------------------');
 console.log('👉 Nhấn Ctrl + C để dừng tất cả tiến trình.\n');
 
+// 0. Tự động đồng bộ cấu trúc Schema v2 (Idempotent) nếu DB khả dụng
+const migrator = spawn('node', ['scripts/migrate-omnihub-v2.js'], {
+  cwd: path.resolve(__dirname, '..'),
+  stdio: ['ignore', 'pipe', 'pipe'],
+  shell: true,
+});
+migrator.stdout.on('data', (d) => {
+  const txt = d.toString().trim();
+  if (txt) console.log(`\x1b[35m[DB Schema]\x1b[0m ${txt}`);
+});
+
 // 1. Khởi chạy Backend (Port 3000)
 const backend = spawn(npmCmd, ['start'], {
   cwd: path.resolve(__dirname, '..'),

@@ -36,6 +36,14 @@ export const SettlementReconciliationPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [detailOrder, setDetailOrder] = useState<SettlementOrder | null>(null);
   const [exporting, setExporting] = useState<boolean>(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [settling, setSettling] = useState<boolean>(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const notify = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 3200);
+  };
 
   const fetchData = async () => {
     setLoading(true);
@@ -77,6 +85,65 @@ export const SettlementReconciliationPage: React.FC = () => {
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     fetchData();
+  };
+
+  const pendingOrders = useMemo(
+    () => orders.filter((o) => o.settlementStatus !== 'SETTLED'),
+    [orders]
+  );
+
+  const toggleSelectOrder = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllPending = () => {
+    if (selectedIds.length === pendingOrders.length && pendingOrders.length > 0) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(pendingOrders.map((o) => o.id));
+    }
+  };
+
+  const handleConfirmSingle = async (
+    order: SettlementOrder,
+    status: 'SETTLED' | 'DISCREPANCY'
+  ) => {
+    setSettling(true);
+    try {
+      await analyticsApi.confirmOrderSettlement(order.id, { settlementStatus: status });
+      await fetchData();
+      setSelectedIds((prev) => prev.filter((id) => id !== order.id));
+      if (detailOrder?.id === order.id) {
+        setDetailOrder({ ...detailOrder, settlementStatus: status });
+      }
+      notify(
+        status === 'SETTLED'
+          ? `Đã xác nhận tiền về ví cho đơn #${order.orderCode}!`
+          : `Đã đánh dấu đơn #${order.orderCode} cần tra soát lệch phí.`
+      );
+    } catch (err: any) {
+      alert(err?.message || 'Không thể cập nhật trạng thái đối soát.');
+    } finally {
+      setSettling(false);
+    }
+  };
+
+  const handleBatchSettle = async () => {
+    if (selectedIds.length === 0) return;
+    setSettling(true);
+    try {
+      await analyticsApi.batchSettleOrders(selectedIds);
+      const count = selectedIds.length;
+      setSelectedIds([]);
+      await fetchData();
+      notify(`Đã xác nhận quyết toán hàng loạt cho ${count} đơn hàng!`);
+    } catch (err: any) {
+      alert(err?.message || 'Không thể đối soát hàng loạt.');
+    } finally {
+      setSettling(false);
+    }
   };
 
   const handleExportCSV = async () => {
@@ -181,6 +248,13 @@ export const SettlementReconciliationPage: React.FC = () => {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
+      {toastMsg && (
+        <div className="fixed bottom-5 right-5 z-[9990] bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -193,10 +267,20 @@ export const SettlementReconciliationPage: React.FC = () => {
             </h1>
           </div>
           <p className="text-sm text-slate-500 mt-1">
-            Bảng điều khiển tài chính chi tiết: Tách bạch tiền ký quỹ Shopee Escrow, tiền thu hộ COD bưu tá GHN và dòng tiền thực tế thu về.
+            Bảng điều khiển tài chính chi tiết: Tách bạch tiền ký quỹ Shopee Escrow, tiền thu hộ COD bưu tá GHN và xác nhận dòng tiền về ví.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {selectedIds.length > 0 && (
+            <button
+              onClick={handleBatchSettle}
+              disabled={settling}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-bold flex items-center gap-2 transition-colors shadow-xs disabled:opacity-50"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>Xác nhận đối soát ({selectedIds.length} đơn)</span>
+            </button>
+          )}
           <button
             onClick={handleExportCSV}
             disabled={exporting || loading}
@@ -405,6 +489,7 @@ export const SettlementReconciliationPage: React.FC = () => {
               { id: '', label: 'Tất cả trạng thái' },
               { id: 'SETTLED', label: 'Đã quyết toán' },
               { id: 'PENDING', label: 'Đang đối soát' },
+              { id: 'DISCREPANCY', label: 'Lệch phí' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -445,21 +530,31 @@ export const SettlementReconciliationPage: React.FC = () => {
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 font-bold text-slate-500 uppercase tracking-wider text-[11px]">
-                  <th className="py-3 px-4">Mã đơn</th>
-                  <th className="py-3 px-4">Kênh</th>
-                  <th className="py-3 px-4">Khách hàng</th>
-                  <th className="py-3 px-4">Giá trị đơn</th>
-                  <th className="py-3 px-4">Phương thức</th>
-                  <th className="py-3 px-4">Phí sàn / Cước GHN</th>
-                  <th className="py-3 px-4">Thực nhận (Net)</th>
-                  <th className="py-3 px-4">Mã đối soát đối tác</th>
-                  <th className="py-3 px-4">Trạng thái</th>
-                  <th className="py-3 px-4 text-right">Chi tiết</th>
+                  <th className="py-3 px-3 w-8">
+                    <input
+                      type="checkbox"
+                      checked={pendingOrders.length > 0 && selectedIds.length === pendingOrders.length}
+                      onChange={toggleSelectAllPending}
+                      title="Chọn tất cả đơn đang chờ đối soát"
+                      className="rounded border-slate-300 accent-blue-600 cursor-pointer"
+                    />
+                  </th>
+                  <th className="py-3 px-3">Mã đơn</th>
+                  <th className="py-3 px-3">Kênh</th>
+                  <th className="py-3 px-3">Khách hàng</th>
+                  <th className="py-3 px-3">Giá trị đơn</th>
+                  <th className="py-3 px-3">Phương thức</th>
+                  <th className="py-3 px-3">Phí sàn / Ship</th>
+                  <th className="py-3 px-3">Thực nhận (Net)</th>
+                  <th className="py-3 px-3">Mã đối tác</th>
+                  <th className="py-3 px-3">Trạng thái</th>
+                  <th className="py-3 px-4 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
                 {orders.map((o) => {
                   const isSettled = o.settlementStatus === 'SETTLED';
+                  const isDiscrepancy = o.settlementStatus === 'DISCREPANCY';
                   const isShopee = o.channel === 'SHOPEE';
                   const amount = Number(o.totalAmount || (o as any).grossAmount || 0);
                   const platFee = Number(o.platformFee || 0);
@@ -467,6 +562,7 @@ export const SettlementReconciliationPage: React.FC = () => {
                   const net = Number(o.netPayout ?? (amount - platFee - shipFee));
                   const partnerCode = o.partnerRefCode || (o as any).partnerCode || '';
                   const custName = o.customerName || (o as any).customer?.name || 'Khách hàng';
+                  const isChecked = selectedIds.includes(o.id);
 
                   return (
                     <tr
@@ -474,10 +570,25 @@ export const SettlementReconciliationPage: React.FC = () => {
                       onClick={() => setDetailOrder(o)}
                       className="hover:bg-blue-50/40 transition-colors cursor-pointer group"
                     >
-                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
+                      <td
+                        className="py-3.5 px-3"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                        }}
+                      >
+                        {!isSettled && (
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectOrder(o.id)}
+                            className="rounded border-slate-300 accent-blue-600 cursor-pointer"
+                          />
+                        )}
+                      </td>
+                      <td className="py-3.5 px-3 font-mono font-bold text-slate-900">
                         #{o.orderCode}
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-3">
                         <span
                           className={`px-2 py-0.5 rounded font-bold text-[10px] ${
                             isShopee
@@ -488,24 +599,24 @@ export const SettlementReconciliationPage: React.FC = () => {
                           {o.channel}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 font-semibold text-slate-800">
+                      <td className="py-3.5 px-3 font-semibold text-slate-800">
                         {custName}
                       </td>
-                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
+                      <td className="py-3.5 px-3 font-mono font-bold text-slate-900">
                         {amount.toLocaleString('vi-VN')}đ
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-3">
                         <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">
                           {o.paymentMethod === 'COD' ? 'Ship COD' : 'VietQR'}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 font-mono text-rose-600 font-medium">
+                      <td className="py-3.5 px-3 font-mono text-rose-600 font-medium">
                         -{Number(platFee + shipFee).toLocaleString('vi-VN')}đ
                       </td>
-                      <td className="py-3.5 px-4 font-mono font-bold text-emerald-700">
+                      <td className="py-3.5 px-3 font-mono font-bold text-emerald-700">
                         +{net.toLocaleString('vi-VN')}đ
                       </td>
-                      <td className="py-3.5 px-4 font-mono text-slate-600">
+                      <td className="py-3.5 px-3 font-mono text-slate-600">
                         {partnerCode ? (
                           <span className="bg-slate-100 px-1.5 py-0.5 rounded text-[10px] font-bold">
                             {partnerCode}
@@ -514,25 +625,59 @@ export const SettlementReconciliationPage: React.FC = () => {
                           <span className="text-slate-400 italic">Đang cập nhật</span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-3">
                         <span
                           className={`px-2.5 py-1 rounded-full text-[10px] font-bold border flex items-center gap-1 w-max ${
                             isSettled
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : isDiscrepancy
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
                               : 'bg-amber-50 text-amber-700 border-amber-200'
                           }`}
                         >
-                          <span className={`h-1.5 w-1.5 rounded-full ${isSettled ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                          <span>{isSettled ? 'Đã quyết toán' : 'Đang đối soát'}</span>
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              isSettled
+                                ? 'bg-emerald-500'
+                                : isDiscrepancy
+                                ? 'bg-rose-500'
+                                : 'bg-amber-500'
+                            }`}
+                          />
+                          <span>
+                            {isSettled
+                              ? 'Đã quyết toán'
+                              : isDiscrepancy
+                              ? 'Lệch phí đối soát'
+                              : 'Đang đối soát'}
+                          </span>
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <button
-                          type="button"
-                          className="p-1.5 text-slate-400 group-hover:text-blue-600 rounded-lg group-hover:bg-blue-50 transition-colors"
-                        >
-                          <ChevronRight className="h-4 w-4" />
-                        </button>
+                      <td
+                        className="py-3.5 px-4 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1.5">
+                          {!isSettled && (
+                            <button
+                              type="button"
+                              disabled={settling}
+                              onClick={() => handleConfirmSingle(o, 'SETTLED')}
+                              className="px-2.5 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-[11px] inline-flex items-center gap-1 transition-colors"
+                              title="Xác nhận tiền đơn này đã thanh toán về ví"
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              <span>Khớp ví</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setDetailOrder(o)}
+                            className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-blue-50 transition-colors"
+                          >
+                            <ChevronRight className="h-4 w-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -632,11 +777,33 @@ export const SettlementReconciliationPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="pt-2">
+            <div className="pt-2 flex flex-wrap items-center gap-2">
+              {detailOrder.settlementStatus !== 'SETTLED' && (
+                <button
+                  type="button"
+                  disabled={settling}
+                  onClick={() => handleConfirmSingle(detailOrder, 'SETTLED')}
+                  className="flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-lg text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>Xác nhận Đã Quyết Toán Về Ví</span>
+                </button>
+              )}
+              {detailOrder.settlementStatus !== 'DISCREPANCY' && (
+                <button
+                  type="button"
+                  disabled={settling}
+                  onClick={() => handleConfirmSingle(detailOrder, 'DISCREPANCY')}
+                  className="py-2.5 px-3 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 border border-rose-200 font-bold rounded-lg text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  <span>Báo lệch phí</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setDetailOrder(null)}
-                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-xs transition-colors"
+                className="py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg text-xs transition-colors"
               >
                 Đóng
               </button>

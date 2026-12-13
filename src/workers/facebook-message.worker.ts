@@ -74,22 +74,20 @@ export async function processFacebookMessagePayload(payload: FacebookMessagePayl
       data: {
         lastMessage: text,
         lastActiveAt: new Date(timestamp),
-      },
+        unreadCount: { increment: 1 },
+      } as any,
     });
 
-    // Create persistent system notification
+    // Create persistent system notification & broadcast real-time
     try {
-      if (prisma.notification?.create) {
-        await prisma.notification.create({
-          data: {
-            title: `Tin nhắn Messenger mới`,
-            message: `${customer.name}: "${text.slice(0, 80)}"`,
-            category: 'chat',
-            link: '/chat',
-            isRead: false,
-          },
-        });
-      }
+      const { NotificationService } = await import('../modules/notification/notification.service');
+      const notifSvc = new NotificationService();
+      await notifSvc.createNotification({
+        title: `Tin nhắn Messenger mới`,
+        message: `${customer.name}: "${text.slice(0, 80)}"`,
+        category: 'chat',
+        link: '/chat',
+      });
     } catch (notifErr) {
       logger.warn('Failed to save message notification:', notifErr);
     }

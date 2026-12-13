@@ -22,6 +22,7 @@ enum OrderStatus {
   SHIPPED         // Đã bàn giao cho bên GHN vận chuyển
   COMPLETED       // Giao thành công
   CANCELLED       // Đơn bị hủy
+  RETURNED        // Khách bom hàng / Hoàn hàng về kho
 }
 
 enum PaymentMethod {
@@ -40,6 +41,13 @@ enum OrderChannel {
   SHOPEE
 }
 
+enum ConversationChannel {
+  FB_MESSENGER
+  FB_COMMENT
+  FB_LIVESTREAM
+  SHOPEE_CHAT
+}
+
 enum SenderType {
   CUSTOMER
   STAFF
@@ -49,6 +57,7 @@ enum MessageType {
   TEXT
   IMAGE
   QR_CODE
+  PRODUCT_CARD
 }
 
 model User {
@@ -67,18 +76,39 @@ model User {
 }
 
 model Product {
-  id                String               @id @default(uuid())
-  sku               String               @unique // Mã quản lý kho gốc
+  id                String                @id @default(uuid())
+  sku               String                @unique // Mã quản lý kho gốc
   name              String
   description       String?
-  price             Float                // Giá bán gốc tại kho
-  stock             Int                  // Tồn kho gốc nội bộ
-  weight            Int                  @default(500) // Grams phục vụ tính ship GHN
+  imageUrl          String?               // Ảnh đại diện sản phẩm
+  price             Float                 // Giá bán gốc tại kho
+  costPrice         Float                 @default(0) // Giá vốn nhập kho thực tế
+  stock             Int                   // Tồn kho gốc nội bộ (tổng biến thể nếu có)
+  weight            Int                   @default(500) // Grams phục vụ tính ship GHN
   shopeeItemMapping ShopeeProductMapping?
+  variants          ProductVariant[]
   orderItems        OrderItem[]
   stockAuditLogs    StockAuditLog[]
-  createdAt         DateTime             @default(now())
-  updatedAt         DateTime             @updatedAt
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+}
+
+model ProductVariant {
+  id             String          @id @default(uuid())
+  productId      String
+  product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku            String          @unique
+  size           String?         // S, M, L, XL...
+  color          String?         // Đen, Trắng, Xanh Navy...
+  price          Float
+  costPrice      Float           @default(0)
+  stock          Int             @default(0)
+  orderItems     OrderItem[]
+  stockAuditLogs StockAuditLog[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([productId])
 }
 
 model ShopeeProductMapping {
@@ -119,6 +149,9 @@ model Order {
   ghnOrderCode       String?         @unique // Mã vận đơn từ Giao Hàng Nhanh
   shopeeOrderId      String?         @unique // Mã đơn hàng nếu kéo từ Shopee về
   packedAt           DateTime?       // Thời điểm nhân viên xác nhận đã soạn xong hàng
+  shippedAt          DateTime?       // Thời điểm bàn giao đơn vị vận chuyển
+  completedAt        DateTime?       // Thời điểm giao hàng thành công
+  returnedAt         DateTime?       // Thời điểm khách hoàn hàng / bom hàng
   shopeeEscrowAmount Float?          // Tiền Shopee thực trả vào ví sau khi cấn trừ phí sàn
   shopeePlatformFee  Float?          // Tổng phí sàn Shopee đã khấu trừ
   ghnSettledAmount   Float?          // Tiền GHN thực chuyển khoản cho shop sau khi trừ phí ship
@@ -137,46 +170,57 @@ model Order {
 }
 
 model OrderItem {
-  id        String   @id @default(uuid())
+  id        String          @id @default(uuid())
   orderId   String
-  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order     Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   productId String
-  product   Product  @relation(fields: [productId], references: [id])
+  product   Product         @relation(fields: [productId], references: [id])
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
   quantity  Int
-  price     Float    // Giá tại thời điểm mua
+  price     Float           // Giá tại thời điểm mua
 
   @@index([orderId])
   @@index([productId])
+  @@index([variantId])
 }
 
 model StockAuditLog {
-  id            String   @id @default(uuid())
+  id            String          @id @default(uuid())
   productId     String
-  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product       Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId     String?
+  variant       ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
   orderId       String?
-  order         Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
-  changeQty     Int      // Số lượng thay đổi (- khi xuất/giữ, + khi hoàn/nhập)
-  previousStock Int      // Tồn kho trước biến động
-  newStock      Int      // Tồn kho sau biến động
-  type          String   // 'AUTO_ORDER_HOLD' | 'ORDER_CANCEL_RESTORE' | 'MANUAL_IMPORT' | 'STOCK_ADJUST'
-  note          String?  // Ghi chú lý do biến động
-  createdAt     DateTime @default(now())
+  order         Order?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  changeQty     Int             // Số lượng thay đổi (- khi xuất/giữ, + khi hoàn/nhập)
+  previousStock Int             // Tồn kho trước biến động
+  newStock      Int             // Tồn kho sau biến động
+  type          String          // 'AUTO_ORDER_HOLD' | 'ORDER_CANCEL_RESTORE' | 'ORDER_RETURN_RESTORE' | 'MANUAL_IMPORT' | 'STOCK_ADJUST'
+  note          String?         // Ghi chú lý do biến động
+  createdAt     DateTime        @default(now())
 
   @@index([productId])
+  @@index([variantId])
   @@index([orderId])
   @@index([createdAt])
 }
 
 model Conversation {
-  id           String    @id @default(uuid())
+  id           String              @id @default(uuid())
   customerId   String
-  customer     Customer  @relation(fields: [customerId], references: [id])
+  customer     Customer            @relation(fields: [customerId], references: [id])
+  channel      ConversationChannel @default(FB_MESSENGER)
+  unreadCount  Int                 @default(0)
+  hasOrder     Boolean             @default(false)
+  postTitle    String?             // Tiêu đề bài viết / phiên Livestream (nếu từ FB_COMMENT / FB_LIVESTREAM)
   lastMessage  String?
-  lastActiveAt DateTime  @default(now())
+  lastActiveAt DateTime            @default(now())
   messages     Message[]
-  createdAt    DateTime  @default(now())
+  createdAt    DateTime            @default(now())
 
   @@index([customerId])
+  @@index([channel])
   @@index([lastActiveAt])
 }
 
@@ -186,7 +230,9 @@ model Message {
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   senderType     SenderType   // CUSTOMER hoặc STAFF
   content        String
-  messageType    MessageType  @default(TEXT) // TEXT, IMAGE, QR_CODE
+  messageType    MessageType  @default(TEXT) // TEXT, IMAGE, QR_CODE, PRODUCT_CARD
+  isHidden       Boolean      @default(false) // Ẩn bình luận chứa SĐT
+  metadata       Json?        // Dữ liệu thẻ sản phẩm hoặc ngữ cảnh comment
   fbMessageId    String?      @unique // Message ID từ Facebook
   createdAt      DateTime     @default(now())
 

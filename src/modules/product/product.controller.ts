@@ -98,4 +98,17 @@ export class ProductController {
       next(error);
     }
   }
+
+  async adjustStock(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const updated = await productService.adjustStock(req.params.id, req.body);
+      successResponse({
+        res,
+        message: 'Product stock adjusted successfully',
+        data: updated,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }

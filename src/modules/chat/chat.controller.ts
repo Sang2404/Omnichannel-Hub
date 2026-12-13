@@ -95,18 +95,54 @@ export class ChatController {
 
   async simulateMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { name, phone, text } = req.body;
+      const { name, phone, text, channel, postTitle } = req.body;
       if (!text || typeof text !== 'string') {
         res.status(400).json({ success: false, message: 'Message text is required' });
         return;
       }
 
-      const result = await chatService.simulateCustomerMessage({ name, phone, text });
+      const result = await chatService.simulateCustomerMessage({
+        name,
+        phone,
+        text,
+        channel,
+        postTitle,
+      });
       successResponse({
         res,
         statusCode: 201,
         message: 'Simulator message processed successfully',
         data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async toggleHideMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { isHidden } = req.body;
+      const updated = await chatService.toggleHideMessage(
+        req.params.messageId,
+        Boolean(isHidden)
+      );
+      successResponse({
+        res,
+        message: isHidden ? 'Comment hidden successfully' : 'Comment restored successfully',
+        data: updated,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async markRead(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const updated = await chatService.markConversationRead(req.params.conversationId);
+      successResponse({
+        res,
+        message: 'Conversation marked as read',
+        data: updated,
       });
     } catch (error) {
       next(error);

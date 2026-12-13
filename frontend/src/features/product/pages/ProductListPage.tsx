@@ -1,19 +1,37 @@
 import React, { useState, useEffect } from 'react';
+import { useSelector } from 'react-redux';
+import type { RootState } from '../../../app/store';
 import { productApi, type Product, type CreateProductInput } from '../services/productApi';
 import { ShopeeSyncBadge } from '../../../shared/components/status-badges/ShopeeSyncBadge';
 import { ProductFormModal } from '../components/ProductFormModal';
-import { Package, Plus, Search, Edit2, Trash2, RefreshCw, AlertTriangle, Download } from 'lucide-react';
+import { StockHistoryDrawer } from '../components/StockHistoryDrawer';
+import {
+  Package,
+  Plus,
+  Search,
+  Edit2,
+  Trash2,
+  RefreshCw,
+  AlertTriangle,
+  Download,
+  History,
+  Image as ImageIcon,
+} from 'lucide-react';
 import { exportToCSV } from '../../../shared/utils/csvExport';
 
 export const ProductListPage: React.FC = () => {
+  const { user } = useSelector((state: RootState) => state.auth);
+  const isAdmin = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
+
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [stockFilter, setStockFilter] = useState<'ALL' | 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK'>('ALL');
 
-  // Modal State
+  // Modal & Drawer State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
 
   const fetchProducts = async () => {
     setLoading(true);
@@ -22,6 +40,10 @@ export const ProductListPage: React.FC = () => {
       if (res.success && res.data) {
         const list = Array.isArray(res.data) ? res.data : (res.data as any).products || [];
         setProducts(list);
+        if (historyProduct) {
+          const refreshed = list.find((p: Product) => p.id === historyProduct.id);
+          if (refreshed) setHistoryProduct(refreshed);
+        }
       }
     } catch (err) {
       console.error('Failed to load products', err);
@@ -53,6 +75,18 @@ export const ProductListPage: React.FC = () => {
   const lowStockCount = products.filter((p) => p.stock > 0 && p.stock <= 5).length;
   const outOfStockCount = products.filter((p) => p.stock === 0).length;
 
+  const filteredProducts = products.filter((p) => {
+    const matchesSearch =
+      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      p.sku.toLowerCase().includes(searchQuery.toLowerCase());
+    if (!matchesSearch) return false;
+
+    if (stockFilter === 'IN_STOCK') return p.stock > 5;
+    if (stockFilter === 'LOW_STOCK') return p.stock > 0 && p.stock <= 5;
+    if (stockFilter === 'OUT_OF_STOCK') return p.stock === 0;
+    return true;
+  });
+
   const handleExportStockCSV = () => {
     if (filteredProducts.length === 0) {
       alert('Không có dữ liệu sản phẩm để xuất.');
@@ -63,7 +97,9 @@ export const ProductListPage: React.FC = () => {
       'STT',
       'Mã SKU',
       'Tên Sản Phẩm',
-      'Giá Niêm Yết (VNĐ)',
+      'Phân Loại (Size/Màu)',
+      'Giá Bán Niêm Yết (VNĐ)',
+      'Giá Vốn Thực Tế (VNĐ)',
       'Tồn Kho Thực Tế',
       'Mức Tồn Tối Thiểu',
       'Tình Trạng Kho',
@@ -78,11 +114,19 @@ export const ProductListPage: React.FC = () => {
       const shopeeStatus = p.shopeeItemMapping?.shopeeItemId
         ? 'Đã liên kết Shopee'
         : 'Chưa kết nối Shopee';
+      const variantSummary =
+        p.variants && p.variants.length > 0
+          ? p.variants
+              .map((v) => `${[v.size, v.color].filter(Boolean).join('/') || v.sku}:${v.stock}`)
+              .join('; ')
+          : 'Mặc định';
       return [
         idx + 1,
         p.sku,
         p.name,
+        variantSummary,
         p.price,
+        p.costPrice ?? Math.round(p.price * 0.6),
         p.stock,
         5,
         stockStatus,
@@ -100,25 +144,17 @@ export const ProductListPage: React.FC = () => {
     });
   };
 
-  const filteredProducts = products.filter((p) => {
-    const matchesSearch =
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.sku.toLowerCase().includes(searchQuery.toLowerCase());
-    if (!matchesSearch) return false;
-
-    if (stockFilter === 'IN_STOCK') return p.stock > 5;
-    if (stockFilter === 'LOW_STOCK') return p.stock > 0 && p.stock <= 5;
-    if (stockFilter === 'OUT_OF_STOCK') return p.stock === 0;
-    return true;
-  });
-
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">Quản Lý Sản Phẩm & Đồng Bộ Kho</h1>
-          <p className="text-sm text-slate-500 mt-1">Danh mục sản phẩm và trạng thái đồng bộ tồn kho đa kênh.</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+            Quản Lý Sản Phẩm, Biến Thể & Đồng Bộ Kho
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            Quản lý danh mục, phân loại Size/Màu, giá vốn, thẻ kho xuất nhập và liên kết Shopee.
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -136,16 +172,18 @@ export const ProductListPage: React.FC = () => {
             <RefreshCw className="h-4 w-4" />
             <span>Làm mới</span>
           </button>
-          <button
-            onClick={() => {
-              setEditingProduct(null);
-              setIsModalOpen(true);
-            }}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-bold flex items-center gap-1.5 transition-colors shadow-md shadow-blue-600/20"
-          >
-            <Plus className="h-4.5 w-4.5" />
-            <span>Thêm Sản Phẩm Mới</span>
-          </button>
+          {isAdmin && (
+            <button
+              onClick={() => {
+                setEditingProduct(null);
+                setIsModalOpen(true);
+              }}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-bold flex items-center gap-1.5 transition-colors shadow-md shadow-blue-600/20"
+            >
+              <Plus className="h-4.5 w-4.5" />
+              <span>Thêm Sản Phẩm Mới</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -195,7 +233,8 @@ export const ProductListPage: React.FC = () => {
             />
           </div>
           <span className="text-xs text-slate-500 font-medium">
-            Hiển thị <strong className="text-slate-900 font-bold">{filteredProducts.length}</strong> / {products.length} sản phẩm
+            Hiển thị <strong className="text-slate-900 font-bold">{filteredProducts.length}</strong> /{' '}
+            {products.length} sản phẩm
           </span>
         </div>
       </div>
@@ -212,74 +251,135 @@ export const ProductListPage: React.FC = () => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase tracking-wider whitespace-nowrap">
-                  <th className="py-3.5 px-5">Mã SKU</th>
-                  <th className="py-3.5 px-5">Tên sản phẩm</th>
-                  <th className="py-3.5 px-5">Giá niêm yết</th>
-                  <th className="py-3.5 px-5">Tồn kho liên kênh</th>
-                  <th className="py-3.5 px-5">Trọng lượng</th>
-                  <th className="py-3.5 px-5">Trạng thái Shopee</th>
+                  <th className="py-3.5 px-5">Sản phẩm & Phân loại</th>
+                  <th className="py-3.5 px-4">Giá bán / Giá vốn</th>
+                  <th className="py-3.5 px-4">Tồn kho liên kênh</th>
+                  <th className="py-3.5 px-4">Trọng lượng</th>
+                  <th className="py-3.5 px-4">Trạng thái Shopee</th>
                   <th className="py-3.5 px-5 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {filteredProducts.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-4 px-5 font-mono font-bold text-slate-900 text-sm tabular-nums whitespace-nowrap">{p.sku}</td>
-                    <td className="py-4 px-5 font-medium text-slate-900 text-sm min-w-[200px]">{p.name}</td>
-                    <td className="py-4 px-5 font-bold text-slate-900 text-sm tabular-nums whitespace-nowrap">{p.price.toLocaleString('vi-VN')}đ</td>
-                    <td className="py-4 px-5 whitespace-nowrap">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2 whitespace-nowrap">
-                          <span className="font-bold text-slate-900 tabular-nums text-sm">
-                            {p.stock}
-                          </span>
-                          <span className="text-xs text-slate-500 font-normal">thực tế</span>
-                          {p.stock === 0 ? (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap shrink-0">
-                              Hết hàng
-                            </span>
-                          ) : p.stock <= 5 ? (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
-                              <AlertTriangle className="h-3 w-3 shrink-0" /> Sắp hết
-                            </span>
-                          ) : (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap shrink-0">
-                              Ổn định
-                            </span>
-                          )}
+                {filteredProducts.map((p) => {
+                  const unitCost = p.costPrice && p.costPrice > 0 ? p.costPrice : Math.round(p.price * 0.6);
+                  const marginPct = p.price > 0 ? Math.round(((p.price - unitCost) / p.price) * 100) : 0;
+
+                  return (
+                    <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-4 px-5 min-w-[280px]">
+                        <div className="flex items-start gap-3">
+                          <div className="h-11 w-11 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
+                            {p.imageUrl ? (
+                              <img src={p.imageUrl} alt={p.name} className="h-full w-full object-cover" />
+                            ) : (
+                              <ImageIcon className="h-4 w-4 text-slate-400" />
+                            )}
+                          </div>
+                          <div className="space-y-1">
+                            <div className="font-bold text-slate-900 text-sm leading-snug">{p.name}</div>
+                            <div className="font-mono text-xs text-slate-500">{p.sku}</div>
+                            {p.variants && p.variants.length > 0 && (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {p.variants.map((v) => (
+                                  <span
+                                    key={v.id || v.sku}
+                                    className={`text-[10px] px-1.5 py-0.5 rounded border font-medium ${
+                                      v.stock === 0
+                                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                        : 'bg-indigo-50/70 text-indigo-700 border-indigo-200'
+                                    }`}
+                                  >
+                                    {[v.size, v.color].filter(Boolean).join(' · ') || v.sku}:{' '}
+                                    <strong>{v.stock}</strong>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-slate-500 font-medium flex items-center gap-2 whitespace-nowrap">
-                          <span>Khả dụng: <strong className="text-slate-800 font-mono tabular-nums">{p.stock}</strong></span>
-                          <span>·</span>
-                          <span className="text-slate-400">Ngưỡng: 5</span>
+                      </td>
+
+                      <td className="py-4 px-4 whitespace-nowrap">
+                        <div className="font-bold text-slate-900 text-sm tabular-nums">
+                          {p.price.toLocaleString('vi-VN')}đ
                         </div>
-                      </div>
-                    </td>
-                    <td className="py-4 px-5 text-slate-600 text-sm whitespace-nowrap">{p.weight}g</td>
-                    <td className="py-4 px-5 whitespace-nowrap">
-                      <ShopeeSyncBadge mapping={p.shopeeItemMapping} stock={p.stock} />
-                    </td>
-                    <td className="py-4 px-5 text-right space-x-1.5 whitespace-nowrap">
-                      <button
-                        onClick={() => {
-                          setEditingProduct(p);
-                          setIsModalOpen(true);
-                        }}
-                        className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                        title="Chỉnh sửa"
-                      >
-                        <Edit2 className="h-4 w-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(p.id)}
-                        className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                        title="Xóa"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                        {isAdmin && (
+                          <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5">
+                            <span>Vốn: {unitCost.toLocaleString('vi-VN')}đ</span>
+                            <span className="text-emerald-700 bg-emerald-50 px-1.5 rounded font-semibold">
+                              +{marginPct}%
+                            </span>
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="py-4 px-4 whitespace-nowrap">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 whitespace-nowrap">
+                            <span className="font-bold text-slate-900 tabular-nums text-sm">
+                              {p.stock}
+                            </span>
+                            <span className="text-xs text-slate-500 font-normal">tổng tồn</span>
+                            {p.stock === 0 ? (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                Hết hàng
+                              </span>
+                            ) : p.stock <= 5 ? (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 inline-flex items-center gap-1">
+                                <AlertTriangle className="h-3 w-3 shrink-0" /> Sắp hết
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Ổn định
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-medium">
+                            {p.variants && p.variants.length > 0
+                              ? `${p.variants.length} phân loại Size/Màu`
+                              : 'SKU đơn tiêu chuẩn'}
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-4 px-4 text-slate-600 text-sm whitespace-nowrap">{p.weight}g</td>
+                      <td className="py-4 px-4 whitespace-nowrap">
+                        <ShopeeSyncBadge mapping={p.shopeeItemMapping} stock={p.stock} />
+                      </td>
+                      <td className="py-4 px-5 text-right space-x-1.5 whitespace-nowrap">
+                        <button
+                          onClick={() => setHistoryProduct(p)}
+                          className="px-2.5 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg inline-flex items-center gap-1 transition-colors"
+                          title="Xem lịch sử xuất nhập kho & Nhập hàng nhanh"
+                        >
+                          <History className="h-3.5 w-3.5" />
+                          <span>Thẻ kho</span>
+                        </button>
+                        {isAdmin && (
+                          <>
+                            <button
+                              onClick={() => {
+                                setEditingProduct(p);
+                                setIsModalOpen(true);
+                              }}
+                              className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                              title="Chỉnh sửa sản phẩm & biến thể"
+                            >
+                              <Edit2 className="h-4 w-4" />
+                            </button>
+                            <button
+                              onClick={() => handleDelete(p.id)}
+                              className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                              title="Xóa"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -297,6 +397,14 @@ export const ProductListPage: React.FC = () => {
         onClose={() => setIsModalOpen(false)}
         onSubmit={handleCreateOrUpdate}
         initialData={editingProduct}
+      />
+
+      {/* Stock History & Quick Import Drawer */}
+      <StockHistoryDrawer
+        isOpen={Boolean(historyProduct)}
+        onClose={() => setHistoryProduct(null)}
+        product={historyProduct}
+        onStockUpdated={fetchProducts}
       />
     </div>
   );

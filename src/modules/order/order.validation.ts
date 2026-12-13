@@ -3,6 +3,7 @@ import { OrderChannel, PaymentMethod } from '@prisma/client';
 
 export const createOrderItemSchema = z.object({
   productId: z.string().min(1, 'Product ID is required'),
+  variantId: z.string().optional(),
   quantity: z.number().int().positive('Quantity must be greater than 0'),
 });
 
@@ -25,5 +26,14 @@ export const queryOrderSchema = z.object({
 });
 
 export const updateOrderStatusSchema = z.object({
-  status: z.enum(['PENDING_PAYMENT', 'PAID', 'PROCESSING', 'PACKED', 'SHIPPED', 'COMPLETED', 'CANCELLED']),
+  status: z.enum([
+    'PENDING_PAYMENT',
+    'PAID',
+    'PROCESSING',
+    'PACKED',
+    'SHIPPED',
+    'COMPLETED',
+    'CANCELLED',
+    'RETURNED',
+  ]),
 });

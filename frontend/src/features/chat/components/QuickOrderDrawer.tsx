@@ -20,6 +20,7 @@ interface QuickOrderDrawerProps {
   customerId: string;
   customerName: string;
   conversationId: string;
+  orderChannel?: 'FACEBOOK' | 'SHOPEE';
   initialPhone?: string;
   initialAddress?: string;
   originalPhone?: string;
@@ -34,6 +35,7 @@ export const QuickOrderDrawer: React.FC<QuickOrderDrawerProps> = ({
   customerId,
   customerName,
   conversationId,
+  orderChannel = 'FACEBOOK',
   initialPhone = '',
   initialAddress = '',
   originalPhone = '',
@@ -43,6 +45,7 @@ export const QuickOrderDrawer: React.FC<QuickOrderDrawerProps> = ({
 }) => {
   const [products, setProducts] = useState<Product[]>([]);
   const [selectedProductId, setSelectedProductId] = useState<string>('');
+  const [selectedVariantId, setSelectedVariantId] = useState<string>('');
   const [quantity, setQuantity] = useState<number>(1);
   const [phone, setPhone] = useState<string>(initialPhone);
   const [address, setAddress] = useState<string>(initialAddress);
@@ -89,10 +92,12 @@ export const QuickOrderDrawer: React.FC<QuickOrderDrawerProps> = ({
             const matched = loadedProducts.find((p) => p.id === parsed.suggestedProduct.id);
             if (matched) {
               setSelectedProductId(matched.id);
+              setSelectedVariantId(matched.variants?.[0]?.id || '');
               detectedSomething = true;
             }
           } else if (loadedProducts.length > 0) {
             setSelectedProductId(loadedProducts[0].id);
+            setSelectedVariantId(loadedProducts[0].variants?.[0]?.id || '');
           }
 
           // 2. Auto-fill quantity from chat
@@ -118,6 +123,7 @@ export const QuickOrderDrawer: React.FC<QuickOrderDrawerProps> = ({
           }
         } else if (loadedProducts.length > 0) {
           setSelectedProductId(loadedProducts[0].id);
+          setSelectedVariantId(loadedProducts[0].variants?.[0]?.id || '');
         }
       });
     }
@@ -126,7 +132,11 @@ export const QuickOrderDrawer: React.FC<QuickOrderDrawerProps> = ({
   if (!isOpen) return null;
 
   const selectedProduct = products.find((p) => p.id === selectedProductId);
-  const productPrice = selectedProduct ? selectedProduct.price : 0;
+  const selectedVariant = selectedProduct?.variants?.find((v) => v.id === selectedVariantId);
+  const productPrice = selectedVariant?.price ?? (selectedProduct ? selectedProduct.price : 0);
+  const variantLabel = selectedVariant
+    ? ` (${[selectedVariant.size && `Size ${selectedVariant.size}`, selectedVariant.color].filter(Boolean).join(' - ')})`
+    : '';
   const subtotal = productPrice * quantity;
   const totalAmount = subtotal + shippingFee;
 
@@ -138,14 +148,15 @@ export const QuickOrderDrawer: React.FC<QuickOrderDrawerProps> = ({
     setSuccessMsg(null);
 
     try {
-      // 1. Create Order via Order API with chosen paymentMethod
+      // 1. Create Order via Order API with chosen paymentMethod & variant
       const orderRes = await orderApi.createOrder({
         customerId,
-        channel: 'FACEBOOK',
+        channel: orderChannel,
         paymentMethod,
         items: [
           {
             productId: selectedProductId,
+            variantId: selectedVariantId || undefined,
             quantity,
           },
         ],
@@ -179,11 +190,10 @@ export const QuickOrderDrawer: React.FC<QuickOrderDrawerProps> = ({
 
         // 3. Append confirmation message directly into Chat Thread
         if (paymentMethod === 'COD') {
-          const codMessage = `🎉 Chúc mừng bạn! Đơn hàng COD #${code} đã được xác nhận thành công!
-📦 Sản phẩm: ${selectedProduct?.name} (x${quantity})
-${phone ? `📞 SĐT nhận hàng: ${phone}\n` : ''}${address ? `📍 Địa chỉ nhận hàng: ${address}\n` : ''}💵 Phương thức: Giao hàng mới trả tiền (Ship COD)
-💰 Tổng tiền thu hộ khi nhận hàng: ${totalAmount.toLocaleString('vi-VN')}đ (gồm 30.000đ phí giao hàng GHN)
-🚚 Shop đang tiến hành soạn hàng và sẽ bàn giao cho bưu tá GHN sớm nhất!`;
+          const codMessage = `Dạ shop đã xác nhận lên đơn hàng #${code} cho mình rồi ạ:
+• Sản phẩm: ${selectedProduct?.name}${variantLabel} (SL: ${quantity})
+${phone ? `• SĐT nhận hàng: ${phone}\n` : ''}${address ? `• Địa chỉ nhận hàng: ${address}\n` : ''}• Tổng thanh toán: ${totalAmount.toLocaleString('vi-VN')}đ (Thanh toán khi nhận hàng - COD, đã gồm 30.000đ phí ship)
+Shop đang tiến hành đóng gói và sẽ bàn giao đơn vị vận chuyển sớm nhất cho bạn nhé!`;
 
           await chatApi.sendMessage({
             conversationId,
@@ -194,7 +204,7 @@ ${phone ? `📞 SĐT nhận hàng: ${phone}\n` : ''}${address ? `📍 Địa ch�
           setSuccessMsg(`Đã tạo đơn COD #${code} thành công và gửi xác nhận cho khách`);
         } else {
           const qrMessage = `Đơn hàng #${code} của bạn đã được khởi tạo thành công!
-Sản phẩm: ${selectedProduct?.name} (x${quantity})
+Sản phẩm: ${selectedProduct?.name}${variantLabel} (x${quantity})
 ${phone ? `SĐT nhận hàng: ${phone}\n` : ''}${address ? `Địa chỉ nhận hàng: ${address}\n` : ''}Tổng thanh toán: ${totalAmount.toLocaleString('vi-VN')}đ (gồm 30.000đ phí giao hàng)
 Quét mã VietQR thanh toán: ${checkoutUrl}
 Nội dung chuyển khoản: TDMU${code} thanh toan`;
@@ -348,6 +358,7 @@ Nội dung chuyển khoản: TDMU${code} thanh toan`;
                           type="button"
                           onClick={() => {
                             setSelectedProductId(p.id);
+                            setSelectedVariantId(p.variants?.[0]?.id || '');
                             setIsProductDropdownOpen(false);
                           }}
                           className={`w-full p-3 text-left flex items-center justify-between hover:bg-blue-50/50 transition-colors cursor-pointer ${
@@ -376,6 +387,38 @@ Nội dung chuyển khoản: TDMU${code} thanh toan`;
                 </>
               )}
             </div>
+
+            {selectedProduct?.variants && selectedProduct.variants.length > 0 && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Phân loại (Size / Màu sắc)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedProduct.variants.map((v) => {
+                    const isActive = v.id === selectedVariantId;
+                    const out = v.stock <= 0;
+                    return (
+                      <button
+                        key={v.id || v.sku}
+                        type="button"
+                        disabled={out}
+                        onClick={() => setSelectedVariantId(v.id || '')}
+                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all ${
+                          isActive
+                            ? 'bg-indigo-50 border-indigo-600 text-indigo-900 ring-1 ring-indigo-600'
+                            : out
+                            ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {[v.size && `Size ${v.size}`, v.color].filter(Boolean).join(' · ') || v.sku}{' '}
+                        <span className="text-[10px] opacity-75">({v.stock})</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div>

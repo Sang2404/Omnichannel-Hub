@@ -7,7 +7,8 @@ export type OrderStatus =
   | 'PACKED'
   | 'SHIPPED'
   | 'COMPLETED'
-  | 'CANCELLED';
+  | 'CANCELLED'
+  | 'RETURNED';
 
 export type PaymentMethod = 'COD' | 'VIETQR';
 export type PaymentStatus = 'UNPAID' | 'PAID' | 'REFUNDED';
@@ -19,12 +20,20 @@ export interface OrderItem {
   id: string;
   orderId: string;
   productId: string;
+  variantId?: string | null;
   quantity: number;
   price: number;
   product: {
     sku: string;
     name: string;
+    imageUrl?: string | null;
   };
+  variant?: {
+    id: string;
+    sku: string;
+    size?: string | null;
+    color?: string | null;
+  } | null;
 }
 
 export interface Customer {
@@ -56,6 +65,7 @@ export interface Order {
   packedAt?: string;
   shippedAt?: string;
   completedAt?: string;
+  returnedAt?: string;
   items: OrderItem[];
   createdAt: string;
   updatedAt: string;
@@ -65,8 +75,10 @@ export interface CreateOrderInput {
   customerId: string;
   channel?: OrderChannel;
   paymentMethod?: PaymentMethod;
+  shippingFee?: number;
   items: {
     productId: string;
+    variantId?: string;
     quantity: number;
   }[];
 }
@@ -93,6 +105,9 @@ export const orderApi = {
   },
   handoverOrder: async (id: string): Promise<{ success: boolean; data: Order }> => {
     return axiosClient.post(`/orders/${id}/handover`);
+  },
+  remindPayment: async (id: string): Promise<{ success: boolean; data: any }> => {
+    return axiosClient.post(`/orders/${id}/remind-payment`);
   },
 };
 

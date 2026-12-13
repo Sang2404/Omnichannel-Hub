@@ -51,15 +51,31 @@ export class OrderService {
         throw ApiError.notFound(`Product with ID ${item.productId} not found`);
       }
 
+      let variant: any = null;
+      if (item.variantId && typeof (prisma as any).productVariant?.findUnique === 'function') {
+        variant = await (prisma as any).productVariant.findUnique({
+          where: { id: item.variantId },
+        });
+        if (!variant || variant.productId !== product.id) {
+          throw ApiError.badRequest(`Biến thể sản phẩm không hợp lệ cho '${product.name}'`);
+        }
+        if (variant.stock < item.quantity) {
+          throw ApiError.badRequest(
+            `Phân loại '${[variant.size, variant.color].filter(Boolean).join(' - ') || variant.sku}' không đủ tồn kho (Còn: ${variant.stock}, Yêu cầu: ${item.quantity})`
+          );
+        }
+      }
+
       if (product.stock < item.quantity) {
         throw ApiError.badRequest(
           `Insufficient stock for product '${product.name}'. Available: ${product.stock}, Requested: ${item.quantity}`
         );
       }
 
-      totalItemsAmount += product.price * item.quantity;
+      const unitPrice = variant?.price ?? product.price;
+      totalItemsAmount += unitPrice * item.quantity;
       totalWeight += (product.weight || 500) * item.quantity;
-      dbProducts.push({ product, quantity: item.quantity });
+      dbProducts.push({ product, variant, unitPrice, quantity: item.quantity });
     }
 
     // 3. Determine shipping fee
@@ -97,14 +113,15 @@ export class OrderService {
           items: {
             create: dbProducts.map((p) => ({
               productId: p.product.id,
+              ...(p.variant?.id ? { variantId: p.variant.id } : {}),
               quantity: p.quantity,
-              price: p.product.price,
+              price: p.unitPrice,
             })),
           },
         },
         include: {
           items: {
-            include: { product: { include: { shopeeItemMapping: true } } },
+            include: { product: { include: { shopeeItemMapping: true } }, variant: true },
           },
         },
       });
@@ -112,6 +129,19 @@ export class OrderService {
       // If COD, lock/decrement inventory immediately and record StockAuditLog
       if (paymentMethod === PaymentMethod.COD) {
         for (const item of dbProducts) {
+          if (item.variant?.id) {
+            const varAffected = await tx.$executeRaw`
+              UPDATE "ProductVariant"
+              SET "stock" = "stock" - ${item.quantity}, "updatedAt" = NOW()
+              WHERE "id" = ${item.variant.id} AND "stock" >= ${item.quantity}
+            `;
+            if (varAffected === 0) {
+              throw ApiError.badRequest(
+                `Phân loại '${item.variant.sku}' vừa hết hàng trong quá trình chốt đơn.`
+              );
+            }
+          }
+
           const affectedRows = await tx.$executeRaw`
             UPDATE "Product"
             SET "stock" = "stock" - ${item.quantity}, "updatedAt" = NOW()
@@ -133,6 +163,7 @@ export class OrderService {
             await tx.stockAuditLog.create({
               data: {
                 productId: item.product.id,
+                ...(item.variant?.id ? { variantId: item.variant.id } : {}),
                 orderId: newOrder.id,
                 changeQty: -item.quantity,
                 previousStock: item.product.stock,
@@ -220,6 +251,16 @@ export class OrderService {
         link: '/orders',
       });
     } catch (notifErr) {}
+
+    // Mark customer conversations as having an order (for Inbox NO_ORDER filter)
+    try {
+      if (typeof (prisma as any).conversation?.updateMany === 'function') {
+        await (prisma as any).conversation.updateMany({
+          where: { customerId },
+          data: { hasOrder: true },
+        });
+      }
+    } catch {}
 
     return {
       order,
@@ -334,10 +375,13 @@ export class OrderService {
 
     const updated = await prisma.order.update({
       where: { id: orderId },
-      data: { status: OrderStatus.SHIPPED },
+      data: {
+        status: OrderStatus.SHIPPED,
+        shippedAt: new Date(),
+      },
       include: {
         customer: true,
-        items: { include: { product: true } },
+        items: { include: { product: true, variant: true } },
       },
     });
 
@@ -401,6 +445,19 @@ export class OrderService {
       });
 
       for (const item of order.items) {
+        if ((item as any).variantId) {
+          const varAffected = await tx.$executeRaw`
+            UPDATE "ProductVariant"
+            SET "stock" = "stock" - ${item.quantity}, "updatedAt" = NOW()
+            WHERE "id" = ${(item as any).variantId} AND "stock" >= ${item.quantity}
+          `;
+          if (varAffected === 0) {
+            throw ApiError.badRequest(
+              `Phân loại sản phẩm '${item.product.name}' đã hết hàng trong quá trình thanh toán.`
+            );
+          }
+        }
+
         const affectedRows = await tx.$executeRaw`
           UPDATE "Product"
           SET "stock" = "stock" - ${item.quantity}, "updatedAt" = NOW()
@@ -565,7 +622,7 @@ export class OrderService {
             select: { id: true, name: true, phone: true, address: true },
           },
           items: {
-            include: { product: true },
+            include: { product: true, variant: true },
           },
         },
       }),
@@ -589,7 +646,7 @@ export class OrderService {
       include: {
         customer: true,
         items: {
-          include: { product: true },
+          include: { product: true, variant: true },
         },
       },
     });
@@ -625,16 +682,41 @@ export class OrderService {
 
     const oldStatus = order.status;
 
+    const statusTimestampPatch: any = {};
+    if (newStatus === OrderStatus.SHIPPED) {
+      statusTimestampPatch.shippedAt = new Date();
+    } else if (newStatus === OrderStatus.COMPLETED) {
+      statusTimestampPatch.completedAt = new Date();
+      statusTimestampPatch.paymentStatus = PaymentStatus.PAID;
+    } else if ((newStatus as string) === 'RETURNED') {
+      statusTimestampPatch.returnedAt = new Date();
+    }
+
     const updatedOrder = await prisma.$transaction(async (tx) => {
       const updated = await tx.order.update({
         where: { id },
-        data: { status: newStatus },
+        data: {
+          status: newStatus,
+          ...statusTimestampPatch,
+        },
       });
 
-      // If cancelling an order whose stock was already decremented
+      // If cancelling OR returning an order whose stock was already decremented
       const hadStockDecremented = ['PAID', 'PROCESSING', 'PACKED', 'SHIPPED', 'COMPLETED'].includes(oldStatus);
-      if (newStatus === OrderStatus.CANCELLED && hadStockDecremented) {
+      const isRestoringStock =
+        (newStatus === OrderStatus.CANCELLED || (newStatus as string) === 'RETURNED') &&
+        hadStockDecremented;
+
+      if (isRestoringStock) {
+        const isReturned = (newStatus as string) === 'RETURNED';
         for (const item of order.items) {
+          if ((item as any).variantId && (tx as any).productVariant?.update) {
+            await (tx as any).productVariant.update({
+              where: { id: (item as any).variantId },
+              data: { stock: { increment: item.quantity } },
+            });
+          }
+
           const currentProd = await tx.product.findUnique({ where: { id: item.productId } });
           const prevStock = currentProd ? currentProd.stock : 0;
           const newStock = prevStock + item.quantity;
@@ -648,12 +730,15 @@ export class OrderService {
             await tx.stockAuditLog.create({
               data: {
                 productId: item.productId,
+                ...((item as any).variantId ? { variantId: (item as any).variantId } : {}),
                 orderId: order.id,
                 changeQty: item.quantity,
                 previousStock: prevStock,
                 newStock,
-                type: 'ORDER_CANCEL_RESTORE',
-                note: `Hoàn trả tồn kho do hủy đơn hàng #${order.orderCode}`,
+                type: isReturned ? 'ORDER_RETURN_RESTORE' : 'ORDER_CANCEL_RESTORE',
+                note: isReturned
+                  ? `Hoàn trả tồn kho do khách bom/hoàn hàng đơn #${order.orderCode}`
+                  : `Hoàn trả tồn kho do hủy đơn hàng #${order.orderCode}`,
               },
             });
           }
@@ -678,6 +763,99 @@ export class OrderService {
       io.emit('kpi:updated', { orderId: order.id });
     } catch (socketErr) {}
 
+    try {
+      if (newStatus === OrderStatus.COMPLETED) {
+        await notificationService.createNotification({
+          title: `Giao hàng thành công #${order.orderCode}`,
+          message: `Đơn hàng #${order.orderCode} của khách ${order.customer.name} đã giao hoàn tất (${order.totalAmount.toLocaleString('vi-VN')}đ).`,
+          category: 'shipping',
+          link: '/orders',
+        });
+      } else if ((newStatus as string) === 'RETURNED') {
+        await notificationService.createNotification({
+          title: `Đơn hoàn hàng / Bom hàng #${order.orderCode}`,
+          message: `Đơn #${order.orderCode} (${order.customer.name}) đã chuyển hoàn về kho. Tồn kho đã được cộng trả tự động.`,
+          category: 'stock',
+          link: '/orders',
+        });
+      }
+    } catch {}
+
     return updatedOrder;
+  }
+
+  /**
+   * Sends a payment reminder message (with VietQR code) into the customer's conversation
+   * for orders still in PENDING_PAYMENT status.
+   */
+  async remindPayment(orderId: string) {
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { customer: true, items: { include: { product: true } } },
+    });
+
+    if (!order) {
+      throw ApiError.notFound('Order not found');
+    }
+
+    if (order.status !== OrderStatus.PENDING_PAYMENT) {
+      throw ApiError.badRequest('Chỉ có thể gửi nhắc thanh toán cho đơn đang chờ quét QR (PENDING_PAYMENT)');
+    }
+
+    let conversation = await prisma.conversation.findFirst({
+      where: { customerId: order.customerId },
+      orderBy: { lastActiveAt: 'desc' },
+    });
+
+    if (!conversation) {
+      conversation = await prisma.conversation.create({
+        data: {
+          customerId: order.customerId,
+          hasOrder: true,
+        },
+      });
+    }
+
+    const totalFormatted = order.totalAmount.toLocaleString('vi-VN');
+    const reminderContent =
+      `Dạ shop gửi lời nhắc thanh toán cho đơn hàng #${order.orderCode} ạ:\n` +
+      `• Tổng cần thanh toán: ${totalFormatted}đ\n` +
+      `• Nội dung chuyển khoản: TDMU${order.orderCode} thanh toan\n` +
+      `Bạn vui lòng quét mã VietQR trên tin nhắn để hệ thống giữ tồn kho và giao hàng sớm nhất nhé!`;
+
+    const msg = await prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        senderType: 'STAFF',
+        content: reminderContent,
+        messageType: 'QR_CODE',
+        fbMessageId: `remind_qr_${order.orderCode}_${Date.now()}`,
+      },
+    });
+
+    await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: {
+        lastMessage: reminderContent,
+        lastActiveAt: new Date(),
+      },
+    });
+
+    try {
+      const io = getSocketServer();
+      io.emit('chat:new-message', {
+        customerId: order.customerId,
+        customerName: order.customer.name,
+        conversationId: conversation.id,
+        message: msg,
+      });
+    } catch {}
+
+    return {
+      orderId: order.id,
+      orderCode: order.orderCode,
+      conversationId: conversation.id,
+      message: msg,
+    };
   }
 }

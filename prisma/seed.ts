@@ -7,12 +7,15 @@ async function main() {
   console.log('🌱 Starting database seeding...');
 
   // 1. Clean existing database records (order of deletion matters to avoid foreign key violations)
+  await prisma.notification.deleteMany();
+  await prisma.stockAuditLog.deleteMany();
   await prisma.message.deleteMany();
   await prisma.conversation.deleteMany();
   await prisma.orderItem.deleteMany();
   await prisma.order.deleteMany();
   await prisma.customer.deleteMany();
   await prisma.shopeeProductMapping.deleteMany();
+  await prisma.productVariant.deleteMany();
   await prisma.product.deleteMany();
   await prisma.user.deleteMany();
 
@@ -62,15 +65,24 @@ async function main() {
 
   console.log(`Created users: Super Admin (${superAdmin.email}), Shop Owner (${admin.email}), Staff (${staff.email})`);
 
-  // 3. Create Products
+  // 3. Create Products with Cost Price, Image, and Variants
   const product1 = await prisma.product.create({
     data: {
       sku: 'PROD-JEANS-001',
       name: 'Quần Jeans Slimfit Nam',
       description: 'Quần jeans chất bò co giãn dáng ôm trẻ trung',
+      imageUrl: 'https://images.unsplash.com/photo-1542272604-787c3835535d?w=300&q=80',
       price: 250000,
+      costPrice: 140000,
       stock: 120,
       weight: 600,
+      variants: {
+        create: [
+          { sku: 'PROD-JEANS-001-M-BLUE', size: 'M', color: 'Xanh Đậm', price: 250000, costPrice: 140000, stock: 40 },
+          { sku: 'PROD-JEANS-001-L-BLUE', size: 'L', color: 'Xanh Đậm', price: 250000, costPrice: 140000, stock: 50 },
+          { sku: 'PROD-JEANS-001-XL-BLACK', size: 'XL', color: 'Đen', price: 260000, costPrice: 145000, stock: 30 },
+        ],
+      },
     },
   });
 
@@ -79,9 +91,18 @@ async function main() {
       sku: 'PROD-TSHIRT-002',
       name: 'Áo T-Shirt Cotton Unisex',
       description: 'Áo thun cotton 100% thoáng mát, co giãn tốt',
+      imageUrl: 'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=300&q=80',
       price: 150000,
+      costPrice: 80000,
       stock: 250,
       weight: 300,
+      variants: {
+        create: [
+          { sku: 'PROD-TSHIRT-002-M-WHITE', size: 'M', color: 'Trắng', price: 150000, costPrice: 80000, stock: 100 },
+          { sku: 'PROD-TSHIRT-002-L-BLACK', size: 'L', color: 'Đen', price: 150000, costPrice: 80000, stock: 100 },
+          { sku: 'PROD-TSHIRT-002-XL-NAVY', size: 'XL', color: 'Xanh Navy', price: 150000, costPrice: 80000, stock: 50 },
+        ],
+      },
     },
   });
 
@@ -90,9 +111,17 @@ async function main() {
       sku: 'PROD-JACKET-003',
       name: 'Áo Khoác Gió Chống Nước',
       description: 'Áo khoác gió 2 lớp cản gió chống nước nhẹ',
+      imageUrl: 'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=300&q=80',
       price: 450000,
+      costPrice: 260000,
       stock: 45,
       weight: 500,
+      variants: {
+        create: [
+          { sku: 'PROD-JACKET-003-L-BLACK', size: 'L', color: 'Đen', price: 450000, costPrice: 260000, stock: 25 },
+          { sku: 'PROD-JACKET-003-XL-GRAY', size: 'XL', color: 'Xám Ghi', price: 450000, costPrice: 260000, stock: 20 },
+        ],
+      },
     },
   });
 
@@ -203,11 +232,14 @@ async function main() {
 
   console.log('Created orders');
 
-  // 7. Create Conversations & Messages
+  // 7. Create Conversations & Messages across Omnichannel Sources
   const conversation = await prisma.conversation.create({
     data: {
       customerId: customer1.id,
-      lastMessage: 'Đơn hàng của mình đã được đóng gói chưa ạ?',
+      channel: 'FB_MESSENGER',
+      hasOrder: true,
+      unreadCount: 0,
+      lastMessage: 'Đơn của bạn đã được thanh toán qua QR thành công. Shop đang chuẩn bị gửi hàng cho bạn nhé!',
       lastActiveAt: new Date(),
     },
   });
@@ -234,7 +266,7 @@ async function main() {
     data: {
       conversationId: conversation.id,
       senderType: 'CUSTOMER',
-      content: 'Sđt mình là 0987654321, địa chỉ 123 Đường 30/4, Phú Hòa, Thủ Dầu Một ạ',
+      content: 'Sđt mình là 0988776655, địa chỉ 123 Lê Duẩn, Hoàn Kiếm, Hà Nội ạ',
       fbMessageId: 'mid.fb_message_003',
     },
   });
@@ -245,6 +277,47 @@ async function main() {
       senderType: 'STAFF',
       content: 'Đơn của bạn đã được thanh toán qua QR thành công. Shop đang chuẩn bị gửi hàng cho bạn nhé!',
       fbMessageId: 'mid.fb_message_004',
+    },
+  });
+
+  const liveConv = await prisma.conversation.create({
+    data: {
+      customerId: customer3.id,
+      channel: 'FB_LIVESTREAM',
+      postTitle: 'LIVESTREAM XẢ KHO ÁO KHOÁC & THUN UNISEX - GIẢM 30%',
+      unreadCount: 1,
+      hasOrder: false,
+      lastMessage: 'Chốt 1 áo khoác gió đen size L nha shop, SĐT 0933888999',
+      lastActiveAt: new Date(),
+    },
+  });
+
+  await prisma.message.create({
+    data: {
+      conversationId: liveConv.id,
+      senderType: 'CUSTOMER',
+      content: 'Chốt 1 áo khoác gió đen size L nha shop, SĐT 0933888999',
+      fbMessageId: 'mid.fb_live_comment_001',
+    },
+  });
+
+  const shopeeConv = await prisma.conversation.create({
+    data: {
+      customerId: customer2.id,
+      channel: 'SHOPEE_CHAT',
+      unreadCount: 1,
+      hasOrder: true,
+      lastMessage: 'Shop ơi mẫu áo T-Shirt Cotton màu trắng còn size M giao hỏa tốc HCM không ạ?',
+      lastActiveAt: new Date(),
+    },
+  });
+
+  await prisma.message.create({
+    data: {
+      conversationId: shopeeConv.id,
+      senderType: 'CUSTOMER',
+      content: 'Shop ơi mẫu áo T-Shirt Cotton màu trắng còn size M giao hỏa tốc HCM không ạ?',
+      fbMessageId: 'mid.shopee_chat_001',
     },
   });
 
