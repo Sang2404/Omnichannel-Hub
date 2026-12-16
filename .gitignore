@@ -69,5 +69,10 @@ generate_slide.py
 *.pptx
 *.docx
 *.pdf
+~$*
+!BaoCao_TotNghiep/**/*.docx
+!BaoCao_TotNghiep/**/*.pdf
+!TaiLieu_QuyDinh_BCTN/**/*.docx
+!TaiLieu_QuyDinh_BCTN/**/*.pdf
 TaiLieu_BaoCao/
 TTtotnghiep/
