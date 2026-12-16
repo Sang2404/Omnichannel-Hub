@@ -1,6 +1,6 @@
 # Kế Hoạch Tinh Chỉnh Toàn Diện Đồ Án Tốt Nghiệp OmniHub (7 Phần Nhỏ)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Khắc phục triệt để 7 vấn đề hình thức, dàn trang, chuẩn trích dẫn IEEE và tính xác thực minh chứng kiểm thử trong cuốn Đồ án tốt nghiệp `2224802010365_XayDungHeThongOmniHub_DoAnTotNghiep.docx` / `.pdf` cùng biểu mẫu bìa `BM-07`.
 
@@ -38,15 +38,15 @@
 **Interfaces:**
 - Produces: Hàm `buildCoverChildren()` trả về mảng `Paragraph[]` có tổng chiều cao dọc khớp khít 1 trang A4 trong khung viền đôi.
 
-- [ ] **Step 1: Căn chỉnh lại khối `ĐỀ TÀI:` và Tên đề tài trên trang bìa**
+- [x] **Step 1: Căn chỉnh lại khối `ĐỀ TÀI:` và Tên đề tài trên trang bìa**
   - Bỏ kiểu đặt chữ `ĐỀ TÀI:` lệch sát lề trái (`indent: left 400`) gây mất cân đối.
   - Căn giữa nhãn `ĐỀ TÀI:` (`14pt`, in đậm, `before: 120, after: 120`) nằm ngay phía trên 2 dòng tên đề tài căn giữa cân xứng (`XÂY DỰNG HỆ THỐNG QUẢN LÝ BÁN HÀNG` / `TÍCH HỢP ĐA KÊNH OMNIHUB`, `16pt` in hoa đậm, giãn dòng thoáng `line: 300`), tạo trục đối xứng dọc thẳng tắp từ quốc hiệu trường – logo – `ĐỒ ÁN TỐT NGHIỆP` – `ĐỀ TÀI`.
 
-- [ ] **Step 2: Căn chỉnh khối thông tin Sinh viên & GVHD và đẩy dòng Địa danh – Tháng năm sát đáy trang**
+- [x] **Step 2: Căn chỉnh khối thông tin Sinh viên & GVHD và đẩy dòng Địa danh – Tháng năm sát đáy trang**
   - Định dạng khối thông tin (`Sinh viên thực hiện`, `MSSV`, `Lớp`, `Khoá`, `Ngành`, `Giảng viên hướng dẫn`) bằng bảng 2 cột ẩn khung viền (hoặc `TabStop` cố định căn giữa khối ở `left: 2200 DXA`) giúp nhãn và nội dung thẳng hàng sắc nét.
   - Điều chỉnh khoảng đệm `spacing.before` của dòng cuối `Thành phố Hồ Chí Minh, tháng 12 năm 2026` (`13pt` in đậm, căn giữa) lên mức sát đáy khung trang bìa (cách viền khung dưới `~0.6 – 0.8 cm`, tương đương `before: 2550–2750 DXA` tùy tổng chiều cao thực đo trên Word COM).
 
-- [ ] **Step 3: Đồng bộ sang `BM07_TrangBia_HuynhVanSang.docx` và kiểm chứng 1 trang duy nhất**
+- [x] **Step 3: Đồng bộ sang `BM07_TrangBia_HuynhVanSang.docx` và kiểm chứng 1 trang duy nhất**
   - Áp dụng cùng thông số cho `generate_forms.js`, chạy sinh lại `BM07_TrangBia_HuynhVanSang.docx` và kiểm tra qua Word COM đảm bảo trang bìa vừa đúng `1` trang, dòng cuối nằm sát đáy khung viền và không nhảy sang trang 2.
 
 ---
@@ -62,7 +62,7 @@
 **Interfaces:**
 - Produces: Mảng `part3.referencesIEEE` gồm các phần tử `{ num: '[1]', text: '...' }` sắp xếp đúng thứ tự xuất hiện `[1]` → `[9]` trong nội dung đồ án.
 
-- [ ] **Step 1: Thay thế toàn bộ trích dẫn APA trong văn bản sang chỉ số vuông IEEE theo thứ tự xuất hiện**
+- [x] **Step 1: Thay thế toàn bộ trích dẫn APA trong văn bản sang chỉ số vuông IEEE theo thứ tự xuất hiện**
   - Ánh xạ thứ tự xuất hiện lần đầu xuyên suốt từ `MỞ ĐẦU` đến `CHƯƠNG 3`:
     - `[1]` Hiệp hội Thương mại điện tử Việt Nam (VECOM), *Báo cáo Chỉ số Thương mại điện tử Việt Nam (EBI) năm 2025*.
     - `[2]` Cục Thương mại điện tử và Kinh tế số (iDEA), *Báo cáo Thương mại điện tử Việt Nam năm 2024*.
@@ -75,7 +75,7 @@
     - `[9]` H. Krawczyk, M. Bellare, and R. Canetti, "HMAC: Keyed-Hashing for Message Authentication," IETF RFC 2104, Feb. 1997.
   - Kiểm tra bằng tìm kiếm chuỗi (`Select-String` / regex) đảm bảo không còn sót bất kỳ cụm APA nào như `(VECOM, 2025)`, `(Kleppmann, 2017)`, `và nnk.`.
 
-- [ ] **Step 2: Định dạng trang `TÀI LIỆU THAM KHẢO` chuẩn IEEE khối ngành kỹ thuật**
+- [x] **Step 2: Định dạng trang `TÀI LIỆU THAM KHẢO` chuẩn IEEE khối ngành kỹ thuật**
   - Bỏ việc chia 2 tiêu đề phụ *"Tài liệu tiếng Việt"* / *"Tài liệu tiếng Anh"* của chuẩn APA; gộp thành một danh sách đánh số liên tục `[1]` đến `[9]` theo đúng chuẩn IEEE (tương tự `Mẫu_Đoàn Gia Bảo_D21CNTT06.pdf` trang 65).
   - Mỗi mục tài liệu sử dụng `indent: { left: 640, hanging: 640 }` kèm ký tự Tab sau `[1]\t` để cột chỉ số `[1]..[9]` thẳng tắp bên trái và phần chữ nhiều dòng thẳng hàng bên phải ở cỡ chữ `13pt` đồng bộ toàn bài.
 
@@ -93,7 +93,7 @@
 - Consumes: `frontTocEntries`, `mainTocEntries`, `registeredTables`, `registeredFigures`.
 - Produces: Mọi dòng trong `MỤC LỤC`, `DANH MỤC CÁC BẢNG`, `DANH MỤC CÁC HÌNH` hiển thị gọn trên **1 dòng đơn**, không có dòng chấm chấm dài rớt hàng.
 
-- [ ] **Step 1: Biên tập cô đọng các tiêu đề mục (`h2`, `h3`), tên Bảng và tên Hình vượt quá 1 dòng**
+- [x] **Step 1: Biên tập cô đọng các tiêu đề mục (`h2`, `h3`), tên Bảng và tên Hình vượt quá 1 dòng**
   - Rút gọn súc tích các tiêu đề dài (giữ `≤ 62 ký tự` cho `h2` IN HOA và `≤ 68 ký tự` cho `h3`, `Bảng`, `Hình`), ví dụ:
     - `1.2. KHẢO SÁT GIẢI PHÁP HIỆN CÓ VÀ ĐỊNH HƯỚNG ĐỀ TÀI`
     - `1.3.3. Hệ quản trị CSDL PostgreSQL, Prisma ORM và giao dịch ACID`
@@ -106,7 +106,7 @@
     - `3.4.3. Đánh giá mức độ hoàn thành mục tiêu nghiên cứu`
     - Tương tự cô đọng 15 tên `Bảng 1.1..3.4` và 16 tên `Hình 2.1..3.8` (ví dụ: `Bảng 2.1. Ma trận phân quyền chức năng theo vai trò (RBAC)`, `Hình 2.2. Sơ đồ Use Case tổng quát của hệ thống OmniHub`) để 100% mục nằm gọn trên 1 dòng.
 
-- [ ] **Step 2: Bổ sung cấu hình Hanging Indent chuẩn cho `buildTocItems` và `buildRefListItems`**
+- [x] **Step 2: Bổ sung cấu hình Hanging Indent chuẩn cho `buildTocItems` và `buildRefListItems`**
   - Thiết lập `hanging` indent tương ứng độ rộng tiền tố mã mục (`1.1.`, `1.1.1.`, `Bảng 2.1.`, `Hình 2.1.`) và giữ khoảng cách dòng thoáng sạch, giúp `MỤC LỤC` chỉ gói gọn đúng **2 trang**, `DANH MỤC CÁC BẢNG` **1 trang** và `DANH MỤC CÁC HÌNH` **1 trang**.
 
 ---
@@ -119,11 +119,11 @@
 **Interfaces:**
 - Modify: `buildAcademicTable({ caption, headers, rows, widths, registerInList = true, keepWholeTable, compact = false })`
 
-- [ ] **Step 1: Cài đặt cơ chế `keepWholeTable` tự động trong `buildAcademicTable`**
+- [x] **Step 1: Cài đặt cơ chế `keepWholeTable` tự động trong `buildAcademicTable`**
   - Mặc định kích hoạt `keepWholeTable = (rows.length <= 13)` (áp dụng cho toàn bộ các bảng vừa trong 1 trang A4 như `Bảng 1.1`, `Bảng 2.1`, `Bảng 2.2`, `Bảng 2.3 – 2.8`, `Bảng 2.10`, `Bảng 3.1`, `Bảng 3.2`, `Bảng 3.4` và các bảng Phụ lục vừa 1 trang).
   - Khi `keepWholeTable === true`: gắn `keepNext: true` cho mọi `Paragraph` bên trong dòng `TableHeader` và tất cả các dòng dữ liệu từ `0` đến `rows.length - 2` (dòng cuối cùng `rows.length - 1` để `keepNext: false` nhằm không kéo đoạn văn kế tiếp theo bảng). Kết hợp `cantSplit: true` trên từng `TableRow`, nếu trang hiện tại không đủ chỗ cho trọn vẹn cả bảng, Word tự động chuyển **cả tiêu đề bảng và toàn bộ bảng** sang trang kế tiếp (khắc phục triệt để lỗi ở `Bảng 2.1` trong ảnh chụp).
 
-- [ ] **Step 2: Xử lý chống mẩu cụt đầu bảng cho các bảng dài vượt 1 trang A4**
+- [x] **Step 2: Xử lý chống mẩu cụt đầu bảng cho các bảng dài vượt 1 trang A4**
   - Với bảng có `rows.length > 13` (như `Bảng 3.3` danh sách Test Case hoặc `Bảng P.6` bảng `Order`): gắn `keepNext: true` cho `caption` + `TableHeader` + **4 dòng dữ liệu đầu tiên** để bảng không bao giờ bị bỏ lại 1–2 dòng mồ côi ở cuối trang trước.
 
 ---
@@ -138,12 +138,12 @@
 **Interfaces:**
 - Produces: Mục `3.4` chỉ chứa dữ liệu kiểm thử có tệp script thực thi và log kết quả thực tế đối chứng 1-1.
 
-- [ ] **Step 1: Chạy thực tế bộ công cụ kiểm thử trong dự án để trích xuất số liệu & log minh chứng nguyên bản**
+- [x] **Step 1: Chạy thực tế bộ công cụ kiểm thử trong dự án để trích xuất số liệu & log minh chứng nguyên bản**
   - Chạy `npx vitest run` tại thư mục gốc để lấy chính xác kết quả thực thi của **10 tệp test Backend (`51/51` test cases passed)** và trích đoạn log đầu ra thực tế của Vitest.
   - Chạy `npm run build` (Backend `tsc`) và `npm --prefix frontend run build` (Frontend `tsc -b && vite build`) để xác nhận minh chứng biên dịch kiểm tra kiểu tĩnh `0` lỗi.
   - Chạy `node scripts/verify-csv-exports.js` (và kiểm tra kết quả 3 script Puppeteer `scripts/browser-test-part1-superadmin.js`, `browser-test-part2-admin.js`, `scripts/browser-test-part3-staff.js` cùng video bản ghi `logs/omnihub_e2e_test_recording.mp4`).
 
-- [ ] **Step 2: Cập nhật `3.4.1` & `Bảng 3.2` khớp chính xác 100% từng tệp test Vitest và đính kèm khối log minh chứng**
+- [x] **Step 2: Cập nhật `3.4.1` & `Bảng 3.2` khớp chính xác 100% từng tệp test Vitest và đính kèm khối log minh chứng**
   - Sửa `Bảng 3.2` khớp tuyệt đối với 10 tệp chạy trong `vitest run` và số lượng hàm `it()/test()` thật trong từng tệp:
     1. `ai-parser.test.ts` — `2` ca kiểm thử (`Đạt 2/2`)
     2. `overselling.test.ts` — `2` ca kiểm thử (`Đạt 2/2`)
@@ -158,7 +158,7 @@
     - **Tổng cộng:** `10` bộ kiểm thử — **`51/51` ca kiểm thử Đạt (100%)**.
   - Đưa trích đoạn kết quả đầu ra thực tế từ Terminal của lệnh `npm test` (`vitest run`) và `tsc` vào báo cáo để làm minh chứng đối chiếu trực tiếp khi bảo vệ.
 
-- [ ] **Step 3: Chuẩn hóa `3.4.2` (`Bảng 3.3`) gắn cột Minh chứng kịch bản thực tế & Loại bỏ 100% số liệu hiệu năng không có minh chứng ở `3.4.3`**
+- [x] **Step 3: Chuẩn hóa `3.4.2` (`Bảng 3.3`) gắn cột Minh chứng kịch bản thực tế & Loại bỏ 100% số liệu hiệu năng không có minh chứng ở `3.4.3`**
   - Trong `Bảng 3.3`, chỉ giữ lại các kịch bản kiểm thử đã được tự động hóa thật trong 4 script `browser-test-part1-superadmin.js`, `browser-test-part2-admin.js`, `browser-test-part3-staff.js` và `verify-csv-exports.js`, đồng thời ghi rõ tên tệp script minh chứng cho từng nhóm kịch bản.
   - **Loại bỏ hoàn toàn** các con số đo độ trễ mili-giây không có tool đo (`45–180 ms`, `<15 ms`, `<100 ms`, `<150 ms`) và tuyên bố ngắt dịch vụ Redis thủ công chưa có log kiểm thử khỏi `3.4.3`, `Bảng 3.4`, `1.3.4`, `2.1.2`, `3.2.2` và `Kết luận`.
   - Viết lại `3.4.3` tập trung vào **Đánh giá kết quả kiểm chứng toàn vẹn dữ liệu và mức độ hoàn thành 5 mục tiêu đề tài** kèm cột **Minh chứng đối chiếu** rõ ràng trong `Bảng 3.4` (chỉ rõ `Hình 3.x`, tệp `*.test.ts` và script `scripts/*.js` chứng minh cho từng mục tiêu).
@@ -174,11 +174,11 @@
 **Interfaces:**
 - Produces: Tổng trang vật lý toàn file PDF `64 – 68 trang` (`≤ 70 trang`), trong đó Section 3 (`MỞ ĐẦU` → `TÀI LIỆU THAM KHẢO`) giữ vững `50 – 52 trang`, và `0` mục nào bị rớt 1–3 dòng lẻ sang trang kế tiếp.
 
-- [ ] **Step 1: Thu gọn hợp lý Phần đầu (`Section 2`) và Phụ lục (`Section 4`) để tổng trang toàn file nằm dưới 70 trang**
+- [x] **Step 1: Thu gọn hợp lý Phần đầu (`Section 2`) và Phụ lục (`Section 4`) để tổng trang toàn file nằm dưới 70 trang**
   - Thu gọn bảng `DANH MỤC TỪ VIẾT TẮT` vừa khít **1 trang** (lọc giữ 18–20 thuật ngữ viết tắt cốt lõi xuất hiện nhiều trong báo cáo), giúp toàn bộ `Phần đầu` giảm từ `10 trang` xuống **`8 – 9 trang` (`i – viii/ix`)**.
   - Bật chế độ `compact: true` cho 11 bảng tra cứu CSDL ở `PHỤ LỤC` (cỡ chữ nội dung bảng `11pt`, đệm ô `top/bottom: 38 DXA`, mô tả thuộc tính ngắn gọn súc tích), giúp `PHỤ LỤC` giảm từ `8 trang` xuống **`4 – 5 trang`** mà vẫn đầy đủ 11 bảng `Bảng P.1 – P.11` và không bảng ngắn nào bị cắt đôi.
 
-- [ ] **Step 2: Bật `widowControl` và biên tập co chữ (Page-fit Text Tightening) khử toàn bộ đoạn rớt 1–3 dòng lẻ**
+- [x] **Step 2: Bật `widowControl` và biên tập co chữ (Page-fit Text Tightening) khử toàn bộ đoạn rớt 1–3 dòng lẻ**
   - Bật `widowControl: true` mặc định trên các đoạn văn bản.
   - Sau khi chạy bản nháp PDF qua Word COM, kiểm tra điểm kết thúc của từng mục/chương (đặc biệt cuối `MỞ ĐẦU`, cuối `Chương 1` mục `1.3.5`, cuối `Chương 2`, cuối `Chương 3` và `Kết luận`): áp dụng quy tắc co chữ của skill `academic-thesis-writer` (lược bỏ từ đệm thừa, gộp câu ghép hoặc tinh chỉnh nhẹ chiều rộng hình minh họa trong biên `14.2 – 15.2 cm`) để kéo các dòng mồ côi nằm gọn trọn vẹn trong trang trước.
 
@@ -191,10 +191,10 @@
 - Run: `powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\sinfo\.gemini\antigravity\brain\58e6ab8f-bd5d-4f14-99bd-d69574da4044\scratch\update_and_export_word.ps1`
 - Inspect: `e:\School\TotNghiep\BaoCao_TotNghiep\2224802010365_XayDungHeThongOmniHub_DoAnTotNghiep.pdf` & `BM07_TrangBia_HuynhVanSang.docx`
 
-- [ ] **Step 1: Kết xuất `.docx` và `.pdf` chính thức qua Microsoft Word Desktop COM**
+- [x] **Step 1: Kết xuất `.docx` và `.pdf` chính thức qua Microsoft Word Desktop COM**
   - Chạy `build_docx.js` và `update_and_export_word.ps1` để cập nhật toàn bộ trường số trang động `PAGEREF`, kiểm tra log số trang của từng Section (`Section 1`, `Section 2`, `Section 3`, `Section 4`) và tổng số trang vật lý.
 
-- [ ] **Step 2: Đọc và kiểm tra trực quan 100% các trang PDF bằng `read_file`**
+- [x] **Step 2: Đọc và kiểm tra trực quan 100% các trang PDF bằng `read_file`**
   - Xác nhận đủ 7 tiêu chí đạt 100%:
     1. Tổng số trang vật lý toàn file `≤ 70 trang` **và** phần nội dung chính (`MỞ ĐẦU` → `TÀI LIỆU THAM KHẢO`) đạt `50 – 52 trang`.
     2. Trang bìa cân đối trục giữa cho `ĐỀ TÀI:`, dòng `Thành phố Hồ Chí Minh, tháng 12 năm 2026` nằm sát đáy khung viền trên đúng 1 trang.
@@ -203,3 +203,15 @@
     5. Không còn bảng ngắn/vừa nào bị cắt đôi qua trang (đặc biệt `Bảng 2.1`, `Bảng 2.3–2.8`, `Bảng P.1–P.11`).
     6. Không còn mục/chương nào bị lòi 1–3 dòng lẻ sang trang mới.
     7. Toàn bộ mục `3.4` chỉ ghi nhận các kiểm thử có kịch bản và minh chứng thực thi thật 100%.
+
+---
+
+## Ghi chú thực hiện (2026-12-17)
+
+- Không có bộ sinh tài liệu `build_docx.js` / `part*.js` / `generate_forms.js` trên máy này (chúng nằm ở máy khác), nên toàn bộ 7 phần được áp dụng **trực tiếp lên file `.docx`** bằng python-docx/lxml; Word COM dùng để cập nhật field `PAGEREF`, dàn trang và xuất PDF.
+- Kết quả đo trên PDF xuất từ Word: tổng **67 trang**; Bìa 1 + Phần đầu **9** (`i–ix`) + Nội dung chính **52** (`MỞ ĐẦU` → `TÀI LIỆU THAM KHẢO`) + Phụ lục **5**.
+- Dòng ngày tháng trên bìa ngoài cách khung viền dưới **0,71 cm** (lề dưới riêng của section bìa giảm còn 680 DXA); BM07 giữ theo bản chỉnh tay trên `main` (commit `bd1bdba`), không ghi đè bằng bản sinh tự động.
+- Mục lục, Danh mục bảng, Danh mục hình: 0 mục xuống dòng. Chỉ 3 bảng cao hơn 1 trang A4 (`Bảng 2.2`, `Bảng 2.9`, `Bảng 3.3`) được xử lý theo chế độ bảng dài (tiêu đề + 4 dòng đầu dính nhau); `Bảng P.6` vừa 1 trang.
+- Minh chứng mục 3.4 chạy thật trên máy: `npx vitest run` → 10/10 tệp, 51/51 ca đạt; `npm run build` (tsc) và `npm --prefix frontend run build` đều exit 0. Ba script Puppeteer và `verify-csv-exports.js` cần CSDL + server cục bộ nên **không chạy lại** trong lần này; Bảng 3.3 chỉ liệt kê các bước có trong mã nguồn của 4 script đó.
+- Các ca Backend dùng Prisma giả lập (mock) — báo cáo đã ghi rõ điều này và bỏ mọi số liệu mili-giây không có công cụ đo.
+- BM-06 (bản chính và bản sao): đã điền GVHD, đề tài, sinh viên, MSSV, ngành, lớp, CTĐT; để trống ngày tháng và phần chấm của GVHD. Gạch dưới quốc hiệu dài đúng bằng dòng chữ, gạch dưới CTĐT dài 1/2 dòng chữ, cả hai căn đúng tâm chữ (đo bằng Word, lệch < 0,03 pt).
