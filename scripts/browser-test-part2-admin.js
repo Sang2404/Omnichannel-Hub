@@ -21,15 +21,15 @@ function findBrowserExecutable() {
 }
 
 async function clickButtonByText(page, textSubstring) {
-  const buttons = await page.$$('button');
-  for (const btn of buttons) {
-    const txt = await page.evaluate((el) => el.innerText || '', btn);
-    if (txt.includes(textSubstring)) {
-      await btn.click();
+  return page.evaluate((text) => {
+    const buttons = Array.from(document.querySelectorAll('button'));
+    const target = buttons.find((el) => (el.innerText || '').includes(text));
+    if (target) {
+      target.click();
       return true;
     }
-  }
-  return false;
+    return false;
+  }, textSubstring);
 }
 
 async function run() {
